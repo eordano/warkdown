@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <base href="https://docs.example.com/v2/api/">
+  <title>API Reference — Warkdown</title>
+</head>
+<body>
+  <div role="navigation"><a href="/">Docs Home</a> <a href="/changelog">Changelog</a></div>
+  <main>
+    <h1>Warkdown API Reference</h1>
+    <p>This document specifies the CLI subcommands, exit codes, and WebAssembly C-ABI exports for <strong>warkdown</strong>.</p>
+    <h2>Exit Codes</h2>
+    <table>
+      <thead>
+        <tr><th>Code</th><th>Meaning</th><th>Retry?</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>0</code></td><td>Rendered cleanly (any HTTP status)</td><td>No</td></tr>
+        <tr><td><code>1</code></td><td>Transient fetch or I/O failure</td><td>Yes</td></tr>
+        <tr><td><code>2</code></td><td>Invalid arguments (e.g. bad URL | low limit)</td><td>No</td></tr>
+      </tbody>
+    </table>
+    <h2>Pipeline Steps</h2>
+    <ol start="1">
+      <li>Detect charset from BOM, HTTP header, or <code>&lt;meta charset&gt;</code>.</li>
+      <li>Parse HTML into arena DOM and resolve relative links like <a href="wasm.html">WASM ABI</a> and <a href="../guides/quickstart">Quickstart</a>.</li>
+      <li>Run Mozilla Readability scoring and compare text length against <code>&lt;main&gt;</code>.
+        <ul>
+          <li>If readability keeps &ge; 50% of reference text, use readability.</li>
+          <li>Otherwise fall back to cleaned <code>&lt;main&gt;</code> or <code>&lt;body&gt;</code>.</li>
+        </ul>
+      </li>
+    </ol>
+    <h2>Definitions</h2>
+    <dl>
+      <dt>Arena DOM</dt>
+      <dd>Flat vector of nodes linked via parent, child, and sibling indices.</dd>
+      <dt>Link Density</dt>
+      <dd>Ratio of characters inside anchor elements to total normalized text characters.</dd>
+    </dl>
+    <h2>Examples</h2>
+    <div class="highlight-source-python"><pre>def convert(html: str) -&gt; str:
+    return "```markdown\n# ok\n```"</pre></div>
+    <pre><code class="lang-sh">warkdown readable --base https://example.com --json page.html</code></pre>
+  </main>
+  <div role="contentinfo">Built with static docs</div>
+</body>
+</html>

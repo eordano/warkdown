@@ -1,0 +1,69 @@
+package warkdown:html@0.1.0;
+
+interface converter {
+    record markdown-options {
+        base-url: string,
+        use-readability: bool,
+        strip-chrome: bool,
+        add-title-heading: bool,
+    }
+
+    record readability-options {
+        base-url: string,
+        keep-classes: bool,
+        check-readerable: bool,
+    }
+
+    record article {
+        title: string,
+        byline: option<string>,
+        excerpt: option<string>,
+        site-name: option<string>,
+        lang: option<string>,
+        dir: option<string>,
+        published-time: option<string>,
+        html-content: string,
+        text-content: string,
+        length: u32,
+    }
+
+    record page-request {
+        url: string,
+        final-url: string,
+        status: u16,
+        content-type: string,
+        body: list<u8>,
+        clipped: bool,
+        archive-url: string,
+        fetched-at: string,
+        max-bytes: u32,
+        use-readability: bool,
+    }
+
+    record page-result {
+        markdown: string,
+        title: string,
+        rendition: string,
+        kind: string,
+        truncated: bool,
+        bytes: u32,
+        meta-json: string,
+    }
+
+    /// Convert raw HTML bytes (auto-detecting charset) into clean Markdown.
+    html-to-markdown: func(html: list<u8>, options: markdown-options) -> string;
+
+    /// Extract main article via Mozilla Readability (returns none if unextractable).
+    extract-readability: func(html: list<u8>, options: readability-options) -> option<article>;
+
+    /// Extract main article as a standalone HTML document (with <title>).
+    extract-readability-html: func(html: list<u8>, options: readability-options) -> option<string>;
+
+    /// Full page-markdown pipeline: classify, decode, readability/main fallback,
+    /// Markdown/JSON/code/binary rendition, YAML front matter, and UTF-8 byte bounding.
+    render-page: func(request: page-request) -> page-result;
+}
+
+world warkdown {
+    export converter;
+}

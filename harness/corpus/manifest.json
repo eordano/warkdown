@@ -1,0 +1,111 @@
+[
+  {
+    "file": "01-install-guide.html",
+    "url": "https://example.com/docs/guide",
+    "content_type": "text/html; charset=utf-8",
+    "check_readability": false,
+    "min_md_f1": 0.92,
+    "min_md_seq": 0.88,
+    "forbidden": ["do-not-render", "color:red", "Pricing", "Site banner", "Related posts", "Copyright 2026", "hidden text", "aria hidden"]
+  },
+  {
+    "file": "02-news-article.html",
+    "url": "https://eng.example.com/posts/zero-dep",
+    "content_type": "text/html; charset=utf-8",
+    "check_readability": true,
+    "min_readability_f1": 0.85,
+    "min_md_f1": 0.85,
+    "min_md_seq": 0.80,
+    "forbidden": ["Most Read", "Share on X", "random_commenter_42", "Privacy Policy"]
+  },
+  {
+    "file": "03-github-issue.html",
+    "url": "https://github.com/org/repo/issues/412",
+    "content_type": "text/html; charset=utf-8",
+    "check_readability": false,
+    "min_md_f1": 0.90,
+    "min_md_seq": 0.85,
+    "forbidden": ["Repository navigation", "@alice", "@bob", "@carol", "Terms · Privacy"]
+  },
+  {
+    "file": "04-br-essay.html",
+    "url": "https://essays.example.com/small.html",
+    "content_type": "text/html; charset=utf-8",
+    "check_readability": true,
+    "min_readability_f1": 0.85,
+    "min_md_f1": 0.85,
+    "min_md_seq": 0.80,
+    "forbidden": []
+  },
+  {
+    "file": "05-tech-docs-tables.html",
+    "url": "https://example.com/old/path",
+    "content_type": "text/html; charset=utf-8",
+    "check_readability": false,
+    "min_md_f1": 0.90,
+    "min_md_seq": 0.82,
+    "forbidden": ["Docs Home", "Built with static docs"]
+  },
+  {
+    "file": "06-malformed-entities.html",
+    "url": "https://legacy.example.com/page.htm",
+    "content_type": "text/html; charset=utf-8",
+    "check_readability": false,
+    "min_md_f1": 0.90,
+    "min_md_seq": 0.82,
+    "forbidden": ["var s =", "Should be hidden via CSS", "Screen reader skip link"]
+  },
+  {
+    "file": "07-latin1-charset.html",
+    "url": "https://eu.example.com/cafe",
+    "content_type": "text/html; charset=iso-8859-1",
+    "check_readability": false,
+    "min_md_f1": 0.92,
+    "min_md_seq": 0.88,
+    "forbidden": []
+  },
+  {
+    "file": "08-wiki-article.html",
+    "url": "https://en.example.org/wiki/WebAssembly",
+    "content_type": "text/html; charset=utf-8",
+    "check_readability": true,
+    "min_readability_f1": 0.85,
+    "min_md_f1": 0.85,
+    "min_md_seq": 0.78,
+    "forbidden": ["Main page", "Random article", "CC BY-SA 4.0"]
+  },
+  {
+    "file": "09-ecommerce-nav-heavy.html",
+    "url": "https://shop.example.com/keyboards/pro-x1",
+    "content_type": "text/html; charset=utf-8",
+    "check_readability": true,
+    "min_readability_f1": 0.80,
+    "min_md_f1": 0.80,
+    "min_md_seq": 0.75,
+    "forbidden": ["Accept all cookies", "50% off accessories", "Desk Mat", "All rights reserved"]
+  },
+  {
+    "file": "10-spa-empty-shell.html",
+    "url": "https://app.example.com/",
+    "content_type": "text/html; charset=utf-8",
+    "check_readability": false,
+    "min_md_f1": 0.95,
+    "min_md_seq": 0.95,
+    "forbidden": ["bundle.js"]
+  },
+  {
+    "file": "11-modern-2026-docs.html",
+    "url": "https://docs.example.com/guide",
+    "content_type": "text/html; charset=utf-8",
+    "check_readability": false,
+    "min_md_f1": 0.70,
+    "min_md_seq": 0.55,
+    "required": [
+      "$O(n \\log n)$",
+      "> [!IMPORTANT]",
+      "```rust\npub fn parse(html: &str) -> usize {\n    html.len()\n}\n```",
+      "![Pipeline architecture](https://docs.example.com/assets/arch-1400.webp)"
+    ],
+    "forbidden": ["tracking cookies", "Join 50,000 readers", "Copy", "#modern-extraction-guide"]
+  }
+]

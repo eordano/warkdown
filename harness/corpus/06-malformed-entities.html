@@ -1,0 +1,18 @@
+<!DOCTYPE HTML>
+<HTML><HEAD><TITLE>Messy &amp; Legacy HTML &mdash; Test</TITLE>
+<SCRIPT>if (x < 5 && y > 2) { var s = "</p></div>"; }</SCRIPT>
+</HEAD><BODY>
+<MAIN>
+<H1>Legacy Parser Stress Test</H1>
+<P>First unclosed paragraph with &ldquo;smart quotes&rdquo;, em-dash &mdash;, rocket &#x1F680;, win1252 dash &#151;, and copyright &copy; 2026.
+<P>Second unclosed paragraph with <!-- an HTML comment in the middle --> inline <em>emphasis</em>, <strong>bold</strong>, and <del>deleted</del> text.
+<UL>
+  <LI>Unclosed item one
+  <LI>Unclosed item two with <A HREF="/rel/path?a=1&amp;b=2">query link</A>
+  <LI>Unclosed item three with <A HREF="#local-anchor">anchor only</A>
+</UL>
+<P>Inline image inside link: <A HREF="/home"><IMG SRC="/badge.png" ALT="Status Badge"></A>
+<P style="display: none">Should be hidden via CSS</P>
+<DIV class="visually-hidden">Screen reader skip link</DIV>
+</MAIN>
+</BODY></HTML>

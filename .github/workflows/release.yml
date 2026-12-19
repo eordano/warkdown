@@ -1,0 +1,177 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.2.0)"
+        required: true
+
+permissions: {}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  build-native:
+    name: Build ${{ matrix.target }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+          - os: macos-15
+            target: aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: standalone -> target
+          key: release-${{ matrix.target }}
+
+      - name: Build warkdown & warkdown-standalone
+        run: |
+          cargo build --offline --locked --release --bin warkdown
+          cargo build --locked --release --manifest-path standalone/Cargo.toml --bin warkdown-standalone
+
+      - name: Package release tarballs
+        run: |
+          mkdir -p dist
+          tar -C target/release -czf "dist/warkdown-${{ matrix.target }}.tar.gz" warkdown
+          tar -C standalone/target/release -czf "dist/warkdown-standalone-${{ matrix.target }}.tar.gz" warkdown-standalone
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-${{ matrix.target }}
+          path: dist/*.tar.gz
+
+  build-wasm:
+    name: Build WASM + WIT Component
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Add wasm32 target
+        run: rustup target add wasm32-unknown-unknown
+
+      - name: Cache wasm-opt & wasm-tools
+        id: cache-wasm-tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/wasm-bin
+          key: wasm-tools-binaryen-134a-wt-1.264.0-linux-x64
+
+      - name: Install verified wasm-opt & wasm-tools
+        if: steps.cache-wasm-tools.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p /tmp/wasm-bin /tmp/wasm-dl
+          curl -sSfL -o /tmp/wasm-dl/binaryen.tar.gz \
+            https://github.com/WebAssembly/binaryen/releases/download/version_134.a/binaryen-version_134.a-x86_64-linux.tar.gz &
+          curl -sSfL -o /tmp/wasm-dl/wasm-tools.tar.gz \
+            https://github.com/bytecodealliance/wasm-tools/releases/download/v1.264.0/wasm-tools-1.264.0-x86_64-linux.tar.gz &
+          wait
+          echo "1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd  /tmp/wasm-dl/binaryen.tar.gz" | sha256sum -c -
+          echo "cd8f0476b2cf39b5ea938b1617cfd26b288323049ba623db111b49da718fd4a1  /tmp/wasm-dl/wasm-tools.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/wasm-dl/binaryen.tar.gz -C /tmp/wasm-bin --strip-components=2 binaryen-version_134.a/bin/wasm-opt &
+          tar -xzf /tmp/wasm-dl/wasm-tools.tar.gz -C /tmp/wasm-bin --strip-components=1 wasm-tools-1.264.0-x86_64-linux/wasm-tools &
+          wait
+          rm -rf /tmp/wasm-dl
+
+      - name: Expose wasm tools on PATH
+        run: echo "/tmp/wasm-bin" >> "$GITHUB_PATH"
+
+      - name: Build optimized WASM & WIT Component
+        run: |
+          cargo build --offline --locked --release --lib --target wasm32-unknown-unknown
+          mkdir -p dist/wasm/wit
+          wasm-opt -Oz --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext \
+            target/wasm32-unknown-unknown/release/warkdown.wasm \
+            -o dist/warkdown.wasm
+          wasm-tools component embed --world warkdown wit/ dist/warkdown.wasm -o warkdown.embedded.wasm
+          wasm-tools component new warkdown.embedded.wasm -o dist/warkdown.component.wasm
+          rm -f warkdown.embedded.wasm
+          WARKDOWN_WASM="$PWD/dist/warkdown.wasm" node js/test_wasm.mjs
+          cp dist/warkdown.wasm dist/warkdown.component.wasm js/warkdown.mjs js/warkdown.d.mts js/warkdown.worker.mjs js/warkdown.worker.d.mts js/package.json dist/wasm/
+          cp wit/warkdown.wit dist/wasm/wit/warkdown.wit
+          cp js/warkdown.mjs js/warkdown.d.mts js/warkdown.worker.mjs js/warkdown.worker.d.mts dist/
+          cp wit/warkdown.wit dist/warkdown.wit
+          tar -C dist/wasm -czf dist/warkdown-wasm.tar.gz warkdown.wasm warkdown.component.wasm warkdown.mjs warkdown.d.mts warkdown.worker.mjs warkdown.worker.d.mts package.json wit/warkdown.wit
+          rm -rf dist/wasm
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wasm-bundle
+          path: dist/*
+
+  publish:
+    name: Attest & Publish Immutable Release
+    needs: [build-native, build-wasm]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: artifacts
+        run: sha256sum * > SHA256SUMS.txt
+
+      - name: Create draft release & upload assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [ -z "$TAG" ]; then
+            echo "error: empty release tag" >&2
+            exit 1
+          fi
+          if gh release view "$TAG" --repo "$REPO" --json isDraft --jq '.isDraft' 2>/dev/null | grep -q '^false$'; then
+            echo "error: release $TAG is already published (immutable releases cannot be overwritten)" >&2
+            exit 1
+          fi
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" artifacts/* --repo "$REPO" --clobber
+          else
+            gh release create "$TAG" artifacts/* \
+              --repo "$REPO" \
+              --draft \
+              --target "$SHA" \
+              --title "warkdown $TAG" \
+              --generate-notes
+          fi
+
+      - name: Attest SLSA build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: artifacts/*
+
+      - name: Publish draft release (locks immutable release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: gh release edit "$TAG" --repo "$REPO" --draft=false

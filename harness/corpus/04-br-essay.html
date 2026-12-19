@@ -1,0 +1,20 @@
+<!doctype html>
+<html>
+<head><title>Keep Tools Small</title></head>
+<body>
+<table width="600">
+  <tr>
+    <td>
+      <font face="verdana" size="2">
+        <b>Keep Tools Small</b><br><br>
+        December 2026<br><br>
+        When software tools grow dependencies without restraint, every build becomes an exercise in archaeology. A simple HTML-to-Markdown converter does not need a full browser DOM implementation, twenty transitive JavaScript packages, and an interpreted runtime just to strip navigation bars and emit headings.<br><br>
+        If you write the tokenizer, tree builder, readability scorer, and Markdown serializer directly, the whole system fits in a few thousand lines of clean code. You can read every line in an afternoon, audit every edge case, and ship the exact same logic natively and in WebAssembly.<br><br>
+        The hidden benefit is speed. When a tool finishes in two milliseconds instead of half a second, you start using it everywhere: inside pipelines, inside editors, inside browsers, and inside constrained sandboxes where heavy runtimes never belonged in the first place.<br><br>
+        See also <a href="notes.html">related implementation notes</a> for benchmarks.
+      </font>
+    </td>
+  </tr>
+</table>
+</body>
+</html>

@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  core:
+    name: Core tests & clippy (0 deps)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run core test suite & clippy
+        run: |
+          cargo test --offline --locked
+          cargo clippy --offline --locked --all-targets
+
+  wasm:
+    name: Core WASM + Worker tests
+    runs-on: ubuntu-latest
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Add wasm32 target
+        run: rustup target add wasm32-unknown-unknown
+      - name: Build core WASM & run Node.js + Worker test suite
+        run: |
+          cargo build --offline --locked --release --lib --target wasm32-unknown-unknown
+          WARKDOWN_WASM=target/wasm32-unknown-unknown/release/warkdown.wasm node js/test_wasm.mjs
+
+  standalone:
+    name: Standalone HTTPS tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: standalone -> target
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Run standalone test suite
+        run: cargo test --locked --manifest-path standalone/Cargo.toml

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Modern 2026 Docs: KaTeX, Shiki, Callouts &amp; Lazy Images</title>
+</head>
+<body>
+  <div class="cookie-banner"><p>Accept all 200 tracking cookies to continue browsing.</p><button>Accept</button></div>
+  <nav><a href="/">Home</a> <a href="/docs">Docs</a></nav>
+  <main>
+    <h1>Modern Extraction Guide <a class="header-anchor" href="#modern-extraction-guide">#</a></h1>
+    <p>When extracting modern technical pages, inline formulas like <span class="katex"><span class="katex-mathml"><math><semantics><annotation encoding="application/x-tex">O(n \log n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">O(nlogn)</span></span> must survive cleanly without duplicated MathML/HTML spans.</p>
+    <div class="markdown-alert markdown-alert-important">
+      <p class="markdown-alert-title">Important</p>
+      <p>Strip line-number gutters and copy buttons from syntax-highlighted code blocks.</p>
+    </div>
+    <div class="code-wrapper" data-language="rust">
+      <span class="copy-code">Copy</span>
+      <pre><code><span class="line">pub fn parse(html: &amp;str) -&gt; usize {</span><span class="line">    html.len()</span><span class="line">}</span></code></pre>
+    </div>
+    <figure>
+      <picture>
+        <source srcset="/assets/arch-600.webp 600w, /assets/arch-1400.webp 1400w">
+        <img src="data:image/svg+xml;base64,AAAA" alt="Pipeline architecture">
+      </picture>
+    </figure>
+    <div class="newsletter-signup"><p>Join 50,000 readers for weekly updates!</p></div>
+  </main>
+  <footer>Copyright 2026</footer>
+</body>
+</html>

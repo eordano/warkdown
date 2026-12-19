@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head><title>Issue #412: Arena DOM performance · org/repo</title></head>
+<body>
+  <header><nav><a href="/org/repo">Code</a> <a href="/org/repo/issues">Issues</a> <a href="/org/repo/pulls">Pull requests</a></nav></header>
+  <main>
+    <h2 class="sr-only">Repository navigation</h2>
+    <h1>Arena DOM performance #412</h1>
+    <div class="timeline-comment">
+      <img src="/avatars/alice.png" alt="@alice" width="40" height="40">
+      <table>
+        <tr><td>
+          <p>Opening this issue to track switching from BeautifulSoup + readability-cli to a single Rust binary.</p>
+          <p>Current measurements on a 44 KiB page show Python + Node.js takes ~450 ms cold start, whereas native Rust takes under 3 ms.</p>
+        </td></tr>
+      </table>
+    </div>
+    <div class="timeline-comment">
+      <img src="/avatars/bob.png" alt="@bob" width="32" height="32">
+      <table>
+        <tr><td>
+          <p>Confirmed on <code>linux-x86_64</code>. Make sure layout tables like GitHub comment wrappers get unwrapped instead of becoming 1-column Markdown tables.</p>
+          <pre><code class="language-bash">warkdown --base https://github.com/org/repo/issues/412 issue.html</code></pre>
+        </td></tr>
+      </table>
+    </div>
+    <div class="timeline-comment">
+      <img src="/avatars/carol.png" alt="@carol" width="40" height="40">
+      <table>
+        <tr><td>
+          <p>Here is the updated architecture chart:</p>
+          <img src="https://cdn.example.com/charts/perf-v2.png" alt="Latency comparison chart" width="720" height="360">
+        </td></tr>
+      </table>
+    </div>
+  </main>
+  <footer>Terms · Privacy · Status</footer>
+</body>
+</html>

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Zero-Dependency Parsing in Rust | Engineering Journal</title>
+  <meta property="og:title" content="Zero-Dependency Parsing in Rust">
+  <meta property="og:site_name" content="Engineering Journal">
+  <meta name="author" content="Ada Lovelace">
+  <meta name="description" content="How a single Rust binary replaces a multi-runtime HTML scraping pipeline.">
+  <script type="application/ld+json">
+    {"@type":"Article","headline":"Zero-Dependency Parsing in Rust","author":{"name":"Ada Lovelace"},"datePublished":"2026-12-19"}
+  </script>
+  <style>.ad-slot { display: block; }</style>
+</head>
+<body>
+  <header class="site-header" role="banner">
+    <nav class="main-nav"><a href="/">Home</a> <a href="/topics">Topics</a> <a href="/subscribe">Subscribe</a></nav>
+  </header>
+  <div class="page-grid">
+    <aside class="sidebar" role="complementary">
+      <div class="widget related-posts">
+        <h3>Most Read</h3>
+        <ul>
+          <li><a href="/top-1">Why Containers Keep Growing</a></li>
+          <li><a href="/top-2">WASM in Production</a></li>
+          <li><a href="/top-3">Inside Arena Allocators</a></li>
+        </ul>
+      </div>
+    </aside>
+    <main>
+      <article class="post-content entry-content">
+        <h1>Zero-Dependency Parsing in Rust</h1>
+        <p class="lead">Modern web archiving pipelines routinely stack Python, BeautifulSoup, markdownify, Node.js, and jsdom just to turn an HTML response into clean Markdown for agents.</p>
+        <p>Every extra runtime multiplies container image size, cold-start latency, and supply-chain surface area. When a worker processes thousands of URLs per hour inside sandboxed containers, spawning Node.js and Python interpreters on every job dominates both CPU time and memory overhead.</p>
+        <h2>Arena-Allocated DOM</h2>
+        <p>By storing DOM nodes inside a flat vector with intrusive sibling pointers, operations like <code>decompose</code>, <code>unwrap</code>, and <code>rename</code> run in constant time without reference-counting cycles or per-node heap allocations.</p>
+        <blockquote><p>Simplicity is prerequisite for reliability. Keep the dependency graph empty whenever standard library primitives suffice.</p></blockquote>
+        <p>Relative links such as <a href="/benchmarks/2026">the 2026 benchmark suite</a> resolve against the document base URL, while inline images preserve accessible alt text:</p>
+        <figure>
+          <img src="/img/arena-layout.png" alt="Arena memory layout diagram" width="800" height="400">
+          <figcaption>Flat node arena layout with first-child and next-sibling indices.</figcaption>
+        </figure>
+        <pre><code class="language-rust">pub struct Node {
+    pub parent: Option&lt;usize&gt;,
+    pub first_child: Option&lt;usize&gt;,
+    pub next_sibling: Option&lt;usize&gt;,
+}</code></pre>
+        <p>Finally, because the entire parser, Mozilla Readability scorer, and Markdown emitter depend only on the Rust standard library, the exact same crate compiles cleanly to a 132 KiB <code>wasm32-unknown-unknown</code> module.</p>
+        <div class="share-buttons"><a href="/share/x">Share on X</a> <a href="/share/hn">Submit to HN</a></div>
+      </article>
+    </main>
+  </div>
+  <section id="comments" class="comments-area">
+    <h3>Comments</h3>
+    <p>random_commenter_42: First! Subscribe to my channel!</p>
+  </section>
+  <footer class="site-footer" role="contentinfo"><p>Copyright 2026 Engineering Journal. Privacy Policy.</p></footer>
+</body>
+</html>

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>WebAssembly - Free Encyclopedia</title>
+</head>
+<body>
+  <nav id="mw-navigation"><a href="/wiki/Main_Page">Main page</a> <a href="/wiki/Contents">Contents</a> <a href="/wiki/Random">Random article</a></nav>
+  <main id="content">
+    <h1>WebAssembly</h1>
+    <div id="bodyContent">
+      <table class="infobox">
+        <tr><th>Paradigm</th><td>Stack machine</td></tr>
+        <tr><th>First appeared</th><td>March 2017</td></tr>
+        <tr><th>Typing discipline</th><td>Static, strong</td></tr>
+      </table>
+      <p><b>WebAssembly</b> (abbreviated <i>Wasm</i>) is a portable binary-code format and corresponding text format for executable programs, as well as software interfaces for facilitating interactions between such programs and their host environment.<a href="#cite_note-1">[1]</a></p>
+      <p>The main goal of WebAssembly is to enable high-performance applications on web pages, but the format is also designed to be executed and integrated in other environments, including standalone runtimes and embedded systems. Because it defines a clean linear memory model and deterministic instruction semantics, compilers targeting Rust, C, C++, and Zig can emit compact modules with minimal runtime overhead.</p>
+      <h2>History</h2>
+      <p>WebAssembly was first announced in 2015, and the first demonstration ran Unity's Angry Bots in Firefox, Google Chrome, and Microsoft Edge. In November 2017, Mozilla declared support in all major browsers after WebAssembly was enabled by default in Edge 16.</p>
+      <h3>Standardization</h3>
+      <p>In December 2019, WebAssembly became a World Wide Web Consortium (W3C) recommendation alongside HTML, CSS, and JavaScript. Subsequent proposals introduced bulk memory operations, sign-extension operators, non-trapping float-to-int conversions, SIMD, and multi-value returns.</p>
+      <h2>Design</h2>
+      <p>WebAssembly modules compile to a compact binary wire format that decoders can validate and stream-compile in a single pass. Host environments interact with modules exclusively through explicitly declared imports and exports, providing strong memory isolation by default.</p>
+      <p>Read more in <a href="../wiki/Stack_machine">Stack machine</a> and <a href="/wiki/Compiler">Compiler</a>.</p>
+    </div>
+  </main>
+  <footer id="footer">Text is available under CC BY-SA 4.0.</footer>
+</body>
+</html>

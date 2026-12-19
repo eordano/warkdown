@@ -1,0 +1,30 @@
+{
+  "name": "warkdown",
+  "version": "0.1.0",
+  "description": "Zero-dependency Rust HTML5 parser, Mozilla Readability extractor, and Markdown converter in WebAssembly (main thread + Web Worker)",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./warkdown.mjs",
+  "types": "./warkdown.d.mts",
+  "exports": {
+    ".": {
+      "types": "./warkdown.d.mts",
+      "import": "./warkdown.mjs"
+    },
+    "./worker": {
+      "types": "./warkdown.worker.d.mts",
+      "import": "./warkdown.worker.mjs"
+    },
+    "./warkdown.wasm": "./warkdown.wasm"
+  },
+  "files": [
+    "warkdown.mjs",
+    "warkdown.d.mts",
+    "warkdown.worker.mjs",
+    "warkdown.worker.d.mts",
+    "warkdown.wasm",
+    "warkdown.component.wasm",
+    "wit/warkdown.wit"
+  ]
+}

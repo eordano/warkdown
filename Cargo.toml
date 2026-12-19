@@ -1,0 +1,27 @@
+[package]
+name = "warkdown"
+version = "0.1.0"
+edition = "2024"
+description = "Zero-dependency HTML5 parser, Mozilla Readability extractor, and Markdown converter (native CLI + wasm32 + WIT Component)"
+license = "MIT"
+readme = "README.md"
+keywords = ["html", "markdown", "readability", "wasm", "scraper"]
+categories = ["command-line-utilities", "parsing", "text-processing", "wasm", "web-programming"]
+
+[lib]
+name = "warkdown"
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "warkdown"
+path = "src/main.rs"
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

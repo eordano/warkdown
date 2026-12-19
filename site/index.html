@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>warkdown — Hardware Datasheet &amp; Live WASM Engine</title>
+  <meta name="description" content="Very fast zero-dependency Rust HTML5 parser, Mozilla Readability extractor, and Markdown converter. Ships as a native CLI, self-contained HTTPS binary, and 116 KiB gzipped WebAssembly module.">
+  <script>(()=>{const t=localStorage.getItem("warkdown-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;})();</script>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <svg style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+    <symbol id="i-up" viewBox="0 0 16 16"><path d="M8 10.5V2.5M8 2.5L4.75 5.75M8 2.5L11.25 5.75M2.5 11.5V12.5C2.5 13.05 2.95 13.5 3.5 13.5H12.5C13.05 13.5 13.5 13.05 13.5 12.5V11.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
+    <symbol id="i-dl" viewBox="0 0 16 16"><path d="M8 2.5V10.5M8 10.5L4.75 7.25M8 10.5L11.25 7.25M2.5 11.5V12.5C2.5 13.05 2.95 13.5 3.5 13.5H12.5C13.05 13.5 13.5 13.05 13.5 12.5V11.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M10.5 5.5V3.5C10.5 2.95 10.05 2.5 9.5 2.5H3.5C2.95 2.5 2.5 2.95 2.5 3.5V9.5C2.5 10.05 2.95 10.5 3.5 10.5H5.5" stroke="currentColor" stroke-width="1.5" fill="none"/></symbol>
+    <symbol id="i-code" viewBox="0 0 16 16"><path d="M5.5 4.25L2 8L5.5 11.75M10.5 4.25L14 8L10.5 11.75M9 2.75L7 13.25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
+    <symbol id="i-file" viewBox="0 0 16 16"><path d="M4 2.5H9.5L12.5 5.5V13.5H4V2.5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" fill="none"/><path d="M9.5 2.5V5.5H12.5" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" fill="none"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 16 16"><path d="M9 1.75L3.5 9H8L7 14.25L12.5 7H8L9 1.75Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" fill="none"/></symbol>
+  </svg>
+
+  <header class="chassis-header">
+    <div class="container header-inner">
+      <div class="brand">
+        <a class="wordmark" href="#top">
+          <svg class="brand-mark" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <rect x="1.5" y="1.5" width="17" height="17" rx="2" stroke="currentColor" stroke-width="1.5"/>
+            <path d="M5 6.5L7 13.5L10 8.5L13 13.5L15 6.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter"/>
+            <circle cx="15.5" cy="14.5" r="1.5" fill="#e8480a"/>
+          </svg>
+          <span>warkdown</span>
+        </a>
+        <span class="rev-tag">v0.1.0</span>
+      </div>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="#workbench">Playground</a>
+        <a href="#benchmarks">Benchmarks</a>
+        <a href="#usage">Usage</a>
+        <a href="#artifacts">Artifacts</a>
+        <a href="https://github.com/eordano/warkdown" target="_blank" rel="noopener">GitHub</a>
+        <button type="button" class="theme-btn" id="btn-theme" title="Cycle theme: auto / light / dark" aria-label="Theme: auto">
+          <span class="pip" aria-hidden="true"></span><span id="theme-label">auto</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="container hero-block">
+      <div class="hero-copy">
+        <h1>HTML to clean Markdown.</h1>
+        <p class="lead">
+          A very fast, zero-dependency Rust HTML5 parser, Mozilla Readability extractor, and Markdown converter.
+          Replaces Python, BeautifulSoup, markdownify, and readability-cli with a single flat-arena engine.
+        </p>
+      </div>
+      <dl class="spec-stamps" aria-label="WebAssembly footprint">
+        <div class="spec-stamp">
+          <dt>WebAssembly</dt>
+          <dd>116&nbsp;KiB gzipped</dd>
+        </div>
+      </dl>
+    </section>
+
+    <section class="container prop-section" aria-label="Proportions against Node.js">
+      <div class="prop-panel">
+        <div class="prop-head">
+          <span class="prop-title">Relative proportions &middot; vs. Node.js stack</span>
+          <span class="prop-meta"><code>linkedom</code> + <code>@mozilla/readability</code> + <code>turndown</code> = 1.0&times; baseline</span>
+        </div>
+        <div class="prop-body">
+          <div class="prop-copy">
+            <p>
+              Traditional extraction pipelines boot a JavaScript runtime, construct a GC-managed DOM object graph
+              across three packages, and allocate thousands of short-lived strings per page. <code>warkdown</code>
+              parses, scores, cleans, and emits Markdown in one pass over a flat 44-byte <code>Copy</code> arena&mdash;using
+              a small fraction of the runtime and cold-start budget.
+            </p>
+            <dl class="prop-ratios">
+              <div class="prop-ratio"><dt>Native vs. Node.js</dt><dd>37.4&times; <span>faster total</span></dd></div>
+              <div class="prop-ratio"><dt>WASM vs. Node.js</dt><dd>15.8&times; <span>faster in V8</span></dd></div>
+              <div class="prop-ratio"><dt>Cold bootstrap</dt><dd>59&times; / 372&times; <span>WASM / CLI</span></dd></div>
+            </dl>
+          </div>
+          <div class="prop-bars" aria-label="Wall-clock time share compared to Node.js baseline">
+            <div class="prop-bars-label">Wall-clock share on 100 random pages (lower is better)</div>
+            <div class="prop-row">
+              <div class="prop-row-head"><span class="prop-name"><strong>Native</strong> <code>page::render</code></span><span class="prop-stat"><strong>2.7%</strong> &middot; 37.4&times;</span></div>
+              <div class="prop-track"><span class="prop-fill prop-fill-orange" style="width:2.7%"></span></div>
+            </div>
+            <div class="prop-row">
+              <div class="prop-row-head"><span class="prop-name"><strong>Native CLI</strong> (100 spawns)</span><span class="prop-stat"><strong>5.0%</strong> &middot; 20.0&times;</span></div>
+              <div class="prop-track"><span class="prop-fill prop-fill-dark" style="width:5.0%"></span></div>
+            </div>
+            <div class="prop-row">
+              <div class="prop-row-head"><span class="prop-name"><strong>Core WASM</strong> (Node.js)</span><span class="prop-stat"><strong>6.3%</strong> &middot; 15.8&times;</span></div>
+              <div class="prop-track"><span class="prop-fill prop-fill-orange" style="width:6.3%"></span></div>
+            </div>
+            <div class="prop-row">
+              <div class="prop-row-head"><span class="prop-name muted">Node.js <code>linkedom</code> + <code>Readability</code> + <code>turndown</code></span><span class="prop-stat muted">100% &middot; 1.0&times;</span></div>
+              <div class="prop-track"><span class="prop-fill prop-fill-muted" style="width:100%"></span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="workbench" class="container workbench-section" aria-label="Interactive WebAssembly Playground">
+      <div class="workbench">
+        <div class="wb-deck-top">
+          <div class="deck-cluster">
+            <span class="deck-label" id="samples-label">Sample</span>
+            <div class="seg-group wb-samples" role="tablist" aria-labelledby="samples-label">
+              <button type="button" class="seg-btn is-active" role="tab" aria-selected="true" data-sample="news"><span class="pip" aria-hidden="true"></span>News article</button>
+              <button type="button" class="seg-btn" role="tab" aria-selected="false" data-sample="modern"><span class="pip" aria-hidden="true"></span>2026 tech docs</button>
+              <button type="button" class="seg-btn" role="tab" aria-selected="false" data-sample="tables"><span class="pip" aria-hidden="true"></span>Tables &amp; lists</button>
+              <button type="button" class="seg-btn" role="tab" aria-selected="false" data-sample="legacy"><span class="pip" aria-hidden="true"></span>Legacy HTML</button>
+            </div>
+          </div>
+          <div class="wb-file">
+            <label class="deck-btn" for="file-input" tabindex="0">
+              <svg class="ic" aria-hidden="true"><use href="#i-up"/></svg><span>Open .html</span>
+            </label>
+            <input id="file-input" type="file" accept=".html,.htm,.txt,.md,.json,text/html" hidden>
+          </div>
+        </div>
+
+        <div class="wb-deck-sub">
+          <div class="deck-url-group">
+            <label class="deck-label" for="base-url">Base URL</label>
+            <input id="base-url" class="deck-input" type="url" value="https://eng.example.com/posts/zero-dep" spellcheck="false">
+          </div>
+          <div class="deck-mode-format">
+            <div class="deck-cluster">
+              <span class="deck-label" id="mode-label">Mode</span>
+              <div class="seg-group wb-modes" role="radiogroup" aria-labelledby="mode-label">
+                <button type="button" class="seg-btn is-active" role="radio" aria-checked="true" data-mode="page"><span class="pip" aria-hidden="true"></span>page</button>
+                <button type="button" class="seg-btn" role="radio" aria-checked="false" data-mode="md"><span class="pip" aria-hidden="true"></span>md</button>
+                <button type="button" class="seg-btn" role="radio" aria-checked="false" data-mode="readable-json"><span class="pip" aria-hidden="true"></span>readable-json</button>
+                <button type="button" class="seg-btn" role="radio" aria-checked="false" data-mode="readable-html"><span class="pip" aria-hidden="true"></span>readable-html</button>
+              </div>
+            </div>
+            <div class="deck-toggles" id="md-checks">
+              <label class="hw-toggle"><input id="opt-readability" type="checkbox" checked><span class="hw-toggle-face"><span class="pip" aria-hidden="true"></span>Readability</span></label>
+              <label class="hw-toggle"><input id="opt-chrome" type="checkbox" checked><span class="hw-toggle-face"><span class="pip" aria-hidden="true"></span>Strip chrome</span></label>
+              <label class="hw-toggle"><input id="opt-title" type="checkbox"><span class="hw-toggle-face"><span class="pip" aria-hidden="true"></span>Title H1</span></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="wb-panes">
+          <div class="pane">
+            <div class="pane-head">
+              <span class="pane-title"><svg class="ic" aria-hidden="true"><use href="#i-code"/></svg>HTML input</span>
+              <span class="pane-hint">Paste or drop any .html file</span>
+            </div>
+            <textarea id="html-input" class="editor" spellcheck="false" aria-label="HTML input"></textarea>
+          </div>
+          <div class="pane">
+            <div class="pane-head">
+              <span class="pane-title" id="output-label">Page Markdown + Front Matter</span>
+              <div class="pane-actions">
+                <button type="button" class="pane-btn" id="btn-copy"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-copy"/></svg><span class="btn-text">Copy</span></button>
+                <button type="button" class="pane-btn" id="btn-download"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-dl"/></svg><span class="btn-text">Download</span></button>
+              </div>
+            </div>
+            <pre id="md-output" class="output" tabindex="0" aria-live="polite">Loading warkdown.wasm…</pre>
+          </div>
+        </div>
+
+        <div class="wb-telemetry" aria-label="Live WebAssembly telemetry">
+          <div class="telemetry-grid">
+            <div class="telem-cell"><span class="telem-k">Status</span><span class="telem-v telem-status"><span class="status-led" id="stat-led" aria-hidden="true"></span><span id="stat-status">loading…</span></span></div>
+            <div class="telem-cell"><span class="telem-k">WASM init</span><span class="telem-v" id="stat-init">—</span></div>
+            <div class="telem-cell"><span class="telem-k">Run</span><span class="telem-v telem-accent" id="stat-run">—</span></div>
+            <div class="telem-cell"><span class="telem-k">Rendition</span><span class="telem-v" id="stat-rendition">—</span></div>
+            <div class="telem-cell"><span class="telem-k">Input bytes</span><span class="telem-v" id="stat-in-bytes">—</span></div>
+            <div class="telem-cell"><span class="telem-k">Output bytes</span><span class="telem-v" id="stat-out-bytes">—</span></div>
+            <div class="telem-cell"><span class="telem-k">WASM mem</span><span class="telem-v" id="stat-mem">—</span></div>
+          </div>
+          <button type="button" class="btn-cta" id="btn-bench" disabled>
+            <svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg><span>Bench 100&times;</span>
+          </button>
+        </div>
+
+        <div class="wb-bench-result" id="bench-result" role="status" aria-live="polite" hidden></div>
+      </div>
+    </section>
+
+    <section id="benchmarks" class="container section">
+      <div class="section-head">
+        <h2>Measured on 100 random pages</h2>
+        <p class="section-note">
+          Measured on a subset of the internet (100 random pages) on single-core i9 13th generation Intel,
+          benchmarked against Node.js <code>linkedom</code> + <code>@mozilla/readability</code> + <code>turndown</code>.
+        </p>
+      </div>
+      <div class="datasheet-sheet">
+        <div class="table-scroll">
+          <table class="ds-table">
+            <thead>
+              <tr>
+                <th>Engine</th>
+                <th class="num">Bootstrap <span class="unit">µs</span></th>
+                <th class="num">Median <span class="unit">µs</span></th>
+                <th class="num">p90 <span class="unit">µs</span></th>
+                <th class="num">Max <span class="unit">µs</span></th>
+                <th class="num">100 docs <span class="unit">ms</span></th>
+                <th class="num">Throughput <span class="unit">MiB/s</span></th>
+                <th class="num">Speedup</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Native</strong> <code>html::parse</code></td>
+                <td class="num muted">—</td><td class="num">106.4 µs</td><td class="num">522.6 µs</td><td class="num">979.2 µs</td><td class="num">19.1 ms</td>
+                <td class="num"><span class="tput-wrap"><span>882.9 MiB/s</span><span class="tput-bar" aria-hidden="true"><span style="width:100%"></span></span></span></td>
+                <td class="num muted">—</td>
+              </tr>
+              <tr class="row-featured">
+                <td><strong>Native</strong> <code>page::render</code></td>
+                <td class="num muted">—</td><td class="num"><strong>435.3 µs</strong></td><td class="num">1,517.6 µs</td><td class="num">5,106.1 µs</td><td class="num"><strong>69.8 ms</strong></td>
+                <td class="num"><span class="tput-wrap"><strong>241.1 MiB/s</strong><span class="tput-bar tput-bar-accent" aria-hidden="true"><span style="width:27.3%"></span></span></span></td>
+                <td class="num"><span class="speedup-badge">37.4&times;</span></td>
+              </tr>
+              <tr>
+                <td><strong>Native CLI</strong> (100 spawns)</td>
+                <td class="num">323.1 µs</td><td class="num">988.8 µs</td><td class="num">2,659.0 µs</td><td class="num">5,906.7 µs</td><td class="num">130.7 ms</td>
+                <td class="num"><span class="tput-wrap"><span>128.8 MiB/s</span><span class="tput-bar" aria-hidden="true"><span style="width:14.6%"></span></span></span></td>
+                <td class="num"><strong>20.0&times;</strong></td>
+              </tr>
+              <tr class="row-wasm">
+                <td><strong>Core WASM</strong> (Node.js)</td>
+                <td class="num">2,040.6 µs</td><td class="num"><strong>820.2 µs</strong></td><td class="num">4,534.5 µs</td><td class="num">13,077.8 µs</td><td class="num"><strong>165.4 ms</strong></td>
+                <td class="num"><span class="tput-wrap"><strong>101.8 MiB/s</strong><span class="tput-bar tput-bar-accent" aria-hidden="true"><span style="width:11.5%"></span></span></span></td>
+                <td class="num"><span class="speedup-badge speedup-wasm">15.8&times;</span></td>
+              </tr>
+              <tr class="row-baseline">
+                <td>Node.js <code>linkedom</code> + <code>Readability</code> + <code>turndown</code></td>
+                <td class="num">120,142.9 µs</td><td class="num">13,136.3 µs</td><td class="num">62,624.1 µs</td><td class="num">317,597.0 µs</td><td class="num">2,614.9 ms</td>
+                <td class="num"><span class="tput-wrap"><span>6.4 MiB/s</span><span class="tput-bar tput-bar-muted" aria-hidden="true"><span style="width:1%"></span></span></span></td>
+                <td class="num muted">1.0&times;</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <dl class="param-ledger" aria-label="Memory and parity verification">
+          <div class="param-cell"><dt>Heap allocs (median)</dt><dd class="param-val">122</dd><dd class="param-sub">705&nbsp;KiB &middot; p90 342 &middot; max 1,163</dd></div>
+          <div class="param-cell"><dt>WASM linear mem peak</dt><dd class="param-val">9.6 MiB</dd><dd class="param-sub">High-water mark across all 100 pages</dd></div>
+          <div class="param-cell"><dt>Native == WASM parity</dt><dd class="param-val">100 / 100</dd><dd class="param-sub">Byte-for-byte identical output</dd></div>
+          <div class="param-cell"><dt>Median Word F1</dt><dd class="param-val">0.993</dd><dd class="param-sub">100/100 non-empty vs 94/100 for JS</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section id="usage" class="container section">
+      <div class="section-head">
+        <h2>Usage &amp; technical specification</h2>
+        <p class="section-note">Drop-in CLI, self-contained HTTPS binary, core WebAssembly ESM loader, WIT Component, and Nix Flakes directly from GitHub.</p>
+      </div>
+      <div class="code-unit">
+        <div class="code-deck">
+          <div class="seg-group code-tabs" role="tablist" aria-label="Usage targets">
+            <button type="button" class="seg-btn is-active" role="tab" aria-selected="true" data-code="cli"><span class="pip" aria-hidden="true"></span>CLI</button>
+            <button type="button" class="seg-btn" role="tab" aria-selected="false" data-code="standalone"><span class="pip" aria-hidden="true"></span>Standalone</button>
+            <button type="button" class="seg-btn" role="tab" aria-selected="false" data-code="wasm"><span class="pip" aria-hidden="true"></span>WASM</button>
+            <button type="button" class="seg-btn" role="tab" aria-selected="false" data-code="wit"><span class="pip" aria-hidden="true"></span>WIT</button>
+            <button type="button" class="seg-btn" role="tab" aria-selected="false" data-code="nix"><span class="pip" aria-hidden="true"></span>Nix</button>
+          </div>
+          <button type="button" class="deck-btn" id="btn-copy-code">
+            <svg class="ic ic-sm" aria-hidden="true"><use href="#i-copy"/></svg><span class="btn-text">Copy</span>
+          </button>
+        </div>
+        <pre class="code-screen"><code id="code-snippet"></code></pre>
+      </div>
+
+      <div class="datasheet-sheet spec-sheet">
+        <table class="ds-table spec-table">
+          <thead><tr><th>Subsystem</th><th>Specification &amp; guarantees</th></tr></thead>
+          <tbody>
+            <tr>
+              <th scope="row">Flat-arena DOM</th>
+              <td>44-byte <code>Copy</code> nodes (4-byte <code>OptNode</code> links), 20-byte attribute entries, 8-byte interned atoms, contiguous <code>text_buf</code>, O(1)-space intrusive traversal. Hard caps: depth 2,560, nodes 2,500,000, attributes 1,280/element. Core compiles with <code>#![deny(unsafe_code)]</code> and zero external crates.</td>
+            </tr>
+            <tr>
+              <th scope="row">Readability &amp; 2026 web</th>
+              <td><code>isProbablyReaderable</code> pre-check, JSON-LD <code>@graph</code> + entity decoding, single-pass candidate scoring and batch link density, KaTeX/MathJax LaTeX recovery (<code>$...$</code> / <code>$$...$$</code>), Shiki/Prism gutter and copy-button stripping, GitHub/Obsidian/Docusaurus/MkDocs callouts, lazy <code>&lt;picture&gt;</code>/<code>srcset</code> resolution, form-only safeguard.</td>
+            </tr>
+            <tr>
+              <th scope="row">Full page pipeline</th>
+              <td>Charset detection via BOM, <code>Content-Type</code>, and <code>&lt;meta charset&gt;</code> (UTF-8, UTF-16, Windows-1252, ISO-8859-1); HTML/JSON/Markdown/code/binary classification; YAML front matter; token estimation; UTF-8 byte-bounded truncation with automatic open-fence closure.</td>
+            </tr>
+            <tr>
+              <th scope="row">HTTP &amp; standalone</th>
+              <td>Chrome&nbsp;159 / Firefox&nbsp;155 / minimal / none header profiles, custom <code>-H</code>/<code>-A</code>/<code>-e</code>/<code>-b</code> overrides, <code>curl</code> / <code>curl-impersonate</code> passthrough. <code>warkdown-standalone</code> bundles pure-Rust HTTP/1.1, <code>rustls 0.23</code> TLS&nbsp;1.2/1.3, SOCKS5h, HTTP CONNECT, and RFC&nbsp;1951/1952 gzip/deflate with zero tools on <code>$PATH</code>.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="artifacts" class="container section">
+      <div class="section-head">
+        <h2>Artifacts &amp; downloads</h2>
+        <p class="section-note">Core WebAssembly module, ESM loader, WIT Component, and WIT interface served directly alongside this datasheet, plus direct Nix Flake targets from GitHub.</p>
+      </div>
+      <div class="datasheet-sheet">
+        <div class="table-scroll">
+          <table class="ds-table">
+            <thead>
+              <tr><th>Artifact</th><th>Target / Format</th><th class="num">Raw</th><th class="num">Gzip</th><th>Runtime deps</th><th>Download / Nix Flake</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>warkdown.wasm</code></td><td>Core <code>wasm32-unknown-unknown</code></td><td class="num">274 KiB</td><td class="num"><strong>116 KiB</strong></td><td>Browser / Node / Deno / Bun</td>
+                <td class="dl-cell">
+                  <a class="dl-link" href="./warkdown.wasm" download><svg class="ic ic-sm" aria-hidden="true"><use href="#i-dl"/></svg>warkdown.wasm</a>
+                  <a class="dl-link" href="./warkdown.mjs" download><svg class="ic ic-sm" aria-hidden="true"><use href="#i-dl"/></svg>warkdown.mjs</a>
+                  <a class="dl-link" href="./warkdown.d.mts" download><svg class="ic ic-sm" aria-hidden="true"><use href="#i-file"/></svg>warkdown.d.mts</a>
+                  <a class="dl-link" href="./warkdown.worker.mjs" download><svg class="ic ic-sm" aria-hidden="true"><use href="#i-dl"/></svg>worker.mjs</a>
+                </td>
+              </tr>
+              <tr>
+                <td><code>warkdown.component.wasm</code></td><td>WIT Component (<code>warkdown:html@0.1.0</code>)</td><td class="num">278 KiB</td><td class="num"><strong>117 KiB</strong></td><td>Wasmtime / Component host</td>
+                <td class="dl-cell">
+                  <a class="dl-link" href="./warkdown.component.wasm" download><svg class="ic ic-sm" aria-hidden="true"><use href="#i-dl"/></svg>component.wasm</a>
+                  <a class="dl-link" href="./wit/warkdown.wit"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-file"/></svg>warkdown.wit</a>
+                </td>
+              </tr>
+              <tr>
+                <td><code>warkdown</code></td><td>Native CLI (<code>md</code>, <code>readable</code>, <code>page</code>)</td><td class="num">737 KiB</td><td class="num">360 KiB</td><td>libc (<code>curl</code> only for <code>page</code>)</td>
+                <td><code class="build-cmd">nix run github:eordano/warkdown</code></td>
+              </tr>
+              <tr>
+                <td><code>warkdown-standalone</code></td><td>Self-contained HTTPS / SOCKS5h / gzip</td><td class="num">1.78 MiB</td><td class="num">822 KiB</td><td>none (<code>rustls 0.23</code> built-in)</td>
+                <td><code class="build-cmd">nix run github:eordano/warkdown#standalone</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="chassis-footer">
+    <div class="container footer-inner">
+      <span>warkdown 0.1.0 &middot; MIT License &middot; <a href="https://github.com/eordano/warkdown" target="_blank" rel="noopener">github.com/eordano/warkdown</a></span>
+    </div>
+  </footer>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

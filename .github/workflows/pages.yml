@@ -1,0 +1,103 @@
+name: Deploy GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "site/**"
+      - "js/**"
+      - "wit/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Add wasm32 target
+        run: rustup target add wasm32-unknown-unknown
+
+      - name: Cache wasm-opt & wasm-tools
+        id: cache-wasm-tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/wasm-bin
+          key: wasm-tools-binaryen-134a-wt-1.264.0-linux-x64
+
+      - name: Install verified wasm-opt & wasm-tools
+        if: steps.cache-wasm-tools.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p /tmp/wasm-bin /tmp/wasm-dl
+          curl -sSfL -o /tmp/wasm-dl/binaryen.tar.gz \
+            https://github.com/WebAssembly/binaryen/releases/download/version_134.a/binaryen-version_134.a-x86_64-linux.tar.gz &
+          curl -sSfL -o /tmp/wasm-dl/wasm-tools.tar.gz \
+            https://github.com/bytecodealliance/wasm-tools/releases/download/v1.264.0/wasm-tools-1.264.0-x86_64-linux.tar.gz &
+          wait
+          echo "1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd  /tmp/wasm-dl/binaryen.tar.gz" | sha256sum -c -
+          echo "cd8f0476b2cf39b5ea938b1617cfd26b288323049ba623db111b49da718fd4a1  /tmp/wasm-dl/wasm-tools.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/wasm-dl/binaryen.tar.gz -C /tmp/wasm-bin --strip-components=2 binaryen-version_134.a/bin/wasm-opt &
+          tar -xzf /tmp/wasm-dl/wasm-tools.tar.gz -C /tmp/wasm-bin --strip-components=1 wasm-tools-1.264.0-x86_64-linux/wasm-tools &
+          wait
+          rm -rf /tmp/wasm-dl
+
+      - name: Expose wasm tools on PATH
+        run: echo "/tmp/wasm-bin" >> "$GITHUB_PATH"
+
+      - name: Build optimized WASM & WIT Component
+        run: |
+          cargo build --offline --locked --release --lib --target wasm32-unknown-unknown
+          mkdir -p _site/wit
+          wasm-opt -Oz --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext \
+            target/wasm32-unknown-unknown/release/warkdown.wasm \
+            -o _site/warkdown.wasm
+          wasm-tools component embed --world warkdown wit/ _site/warkdown.wasm -o warkdown.embedded.wasm
+          wasm-tools component new warkdown.embedded.wasm -o _site/warkdown.component.wasm
+          rm -f warkdown.embedded.wasm
+
+      - name: Smoke-test optimized WASM & Worker
+        run: WARKDOWN_WASM="$PWD/_site/warkdown.wasm" node js/test_wasm.mjs
+
+      - name: Assemble static site
+        run: |
+          cp site/index.html site/style.css site/app.js _site/
+          cp js/warkdown.mjs js/warkdown.d.mts js/warkdown.worker.mjs js/warkdown.worker.d.mts _site/
+          cp wit/warkdown.wit _site/wit/warkdown.wit
+          touch _site/.nojekyll
+
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
