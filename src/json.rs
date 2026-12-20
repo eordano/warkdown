@@ -158,20 +158,22 @@ pub fn escape_json_string(s: &str) -> String {
     out
 }
 
+pub const DEFAULT_MAX_DEPTH: usize = 1_280;
+
 struct Parser<'a> {
     bytes: &'a [u8],
     pos: usize,
     depth: usize,
+    max_depth: usize,
 }
 
-const MAX_DEPTH: usize = 1_280;
-
 impl<'a> Parser<'a> {
-    fn new(input: &'a str) -> Self {
+    fn new(input: &'a str, max_depth: usize) -> Self {
         Self {
             bytes: input.as_bytes(),
             pos: 0,
             depth: 0,
+            max_depth: max_depth.max(1),
         }
     }
 
@@ -348,7 +350,7 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_array(&mut self) -> Result<JsonValue, ()> {
-        if self.depth >= MAX_DEPTH {
+        if self.depth >= self.max_depth {
             return Err(());
         }
         self.depth += 1;
@@ -376,7 +378,7 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_object(&mut self) -> Result<JsonValue, ()> {
-        if self.depth >= MAX_DEPTH {
+        if self.depth >= self.max_depth {
             return Err(());
         }
         self.depth += 1;
@@ -413,7 +415,11 @@ impl<'a> Parser<'a> {
 }
 
 pub fn parse(input: &str) -> Result<JsonValue, ()> {
-    let mut p = Parser::new(input);
+    parse_with_max_depth(input, DEFAULT_MAX_DEPTH)
+}
+
+pub fn parse_with_max_depth(input: &str, max_depth: usize) -> Result<JsonValue, ()> {
+    let mut p = Parser::new(input, max_depth);
     let val = p.parse_value()?;
     p.skip_ws();
     if p.pos == p.bytes.len() {

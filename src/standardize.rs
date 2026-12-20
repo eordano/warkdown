@@ -10,8 +10,8 @@
 use crate::dom::{ascii_contains_ignore_case, collapse_whitespace, Atom, Document, NodeId, NodeKind, NO_ATTR};
 use crate::url;
 
-const HEADING_ATOMS: &[Atom] = &[Atom::H1, Atom::H2, Atom::H3, Atom::H4, Atom::H5, Atom::H6];
-const MAIN_ARTICLE_ATOMS: &[Atom] = &[Atom::MAIN, Atom::ARTICLE];
+pub(crate) const HEADING_ATOMS: &[Atom] = &[Atom::H1, Atom::H2, Atom::H3, Atom::H4, Atom::H5, Atom::H6];
+pub(crate) const MAIN_ARTICLE_ATOMS: &[Atom] = &[Atom::MAIN, Atom::ARTICLE];
 const CODE_CONTEXT_ATOMS: &[Atom] = &[Atom::PRE, Atom::CODE, Atom::TABLE, Atom::FIGURE];
 
 #[inline]
@@ -20,31 +20,101 @@ fn bytes_matches_clutter_partial(b: &[u8]) -> bool {
     while i < b.len() {
         let rem = &b[i..];
         let matched = match b[i] {
-            b'a' => rem.starts_with(b"announcement-bar"),
+            b'a' => {
+                rem.starts_with(b"announcement-bar")
+                    || rem.starts_with(b"author-bio")
+                    || rem.starts_with(b"akismet")
+                    || rem.starts_with(b"articlecomments")
+                    || rem.starts_with(b"article-body__footer")
+                    || rem.starts_with(b"access-wall")
+            }
             b'c' => {
                 rem.starts_with(b"cookie-banner")
                     || rem.starts_with(b"cookie-consent")
                     || rem.starts_with(b"cookie-notice")
                     || rem.starts_with(b"cookie-modal")
+                    || rem.starts_with(b"cookie-notification")
                     || rem.starts_with(b"cc-window")
+                    || rem.starts_with(b"comment-respond")
+                    || rem.starts_with(b"comment-list")
+                    || rem.starts_with(b"commentlist")
+                    || rem.starts_with(b"comment-widget")
+                    || rem.starts_with(b"comments-list")
+                    || rem.starts_with(b"comment-thread")
+                    || rem.starts_with(b"comments-area")
+                    || rem.starts_with(b"comments-body")
+                    || rem.starts_with(b"comments-head")
+                    || rem.starts_with(b"comments-nest")
+                    || rem.starts_with(b"contributor-bio")
+                    || rem.starts_with(b"contributors-wrapper")
             }
-            b'e' => rem.starts_with(b"email-capture"),
+            b'e' => rem.starts_with(b"email-capture") || rem.starts_with(b"extra-services"),
             b'f' => rem.starts_with(b"floating-cta"),
             b'g' => rem.starts_with(b"gdpr-banner") || rem.starts_with(b"gdpr-consent"),
+            b'j' => {
+                rem.starts_with(b"jp-relatedposts")
+                    || rem.starts_with(b"jp-post-flair")
+                    || rem.starts_with(b"jobs-career-wrapper")
+            }
+            b'l' => {
+                rem.starts_with(b"labstabs")
+                    || rem.starts_with(b"latest-content")
+                    || rem.starts_with(b"linkstack")
+                    || rem.starts_with(b"link-stack")
+                    || rem.starts_with(b"link-footer")
+                    || rem.starts_with(b"layout-mode-menu")
+            }
+            b'm' => {
+                rem.starts_with(b"most-popular")
+                    || rem.starts_with(b"more-about")
+                    || rem.starts_with(b"modal-republish")
+            }
             b'n' => {
                 rem.starts_with(b"newsletter-signup")
                     || rem.starts_with(b"newsletter-box")
                     || rem.starts_with(b"newsletter-form")
+                    || rem.starts_with(b"newsletter-promo")
             }
             b'o' => rem.starts_with(b"onetrust"),
-            b'p' => rem.starts_with(b"paywall-prompt") || rem.starts_with(b"promo-banner"),
+            b'p' => {
+                rem.starts_with(b"paywall-prompt")
+                    || rem.starts_with(b"paywall-bar")
+                    || rem.starts_with(b"paywall-modal")
+                    || rem.starts_with(b"paywall-inline-barrier")
+                    || rem.starts_with(b"promo-banner")
+                    || rem.starts_with(b"promo-article")
+                    || rem.starts_with(b"popup-inner")
+            }
+            b'r' => {
+                rem.starts_with(b"related-posts")
+                    || rem.starts_with(b"related-articles")
+                    || rem.starts_with(b"related-content")
+                    || rem.starts_with(b"related-topics")
+                    || rem.starts_with(b"recirc-list")
+                    || rem.starts_with(b"recirc-most-popular")
+                    || rem.starts_with(b"relposts")
+                    || rem.starts_with(b"right-rail")
+            }
             b's' => {
                 rem.starts_with(b"subscribe-widget")
                     || rem.starts_with(b"subscription-box")
                     || rem.starts_with(b"skip-to-content")
                     || rem.starts_with(b"skip-link")
+                    || rem.starts_with(b"share-links")
+                    || rem.starts_with(b"share-icons")
+                    || rem.starts_with(b"sharetools")
+                    || rem.starts_with(b"social-media-links")
+                    || rem.starts_with(b"side-content")
+                    || rem.starts_with(b"sidebar-content")
+                    || rem.starts_with(b"server-banner")
             }
-            b't' => rem.starts_with(b"toast-notification"),
+            b't' => {
+                rem.starts_with(b"toast-notification")
+                    || rem.starts_with(b"tag-cloud")
+                    || rem.starts_with(b"tagcloud")
+                    || rem.starts_with(b"top-promo")
+            }
+            b'w' => rem.starts_with(b"wpdiscuz") || rem.starts_with(b"wpd-editor"),
             _ => false,
         };
         if matched {
@@ -56,9 +126,85 @@ fn bytes_matches_clutter_partial(b: &[u8]) -> bool {
 }
 
 #[inline]
-fn str_matches_clutter_partial(s: &str) -> bool {
+pub(crate) fn is_clutter_exact_id(id_attr: &str) -> bool {
+    matches!(
+        id_attr,
+        "comments"
+            | "respond"
+            | "sidebar"
+            | "labstabs"
+            | "dropdown_content_lang"
+            | "wpdcom"
+            | "footer"
+            | "mobile-nav"
+            | "navigation"
+            | "popup"
+    )
+}
+
+#[inline]
+fn bytes_is_explicit_comment_or_sidebar(b: &[u8]) -> bool {
+    let mut i = 0;
+    while i < b.len() {
+        let rem = &b[i..];
+        let matched = match b[i] {
+            b'a' => rem.starts_with(b"articlecomments"),
+            b'c' => {
+                rem.starts_with(b"comment-list")
+                    || rem.starts_with(b"commentlist")
+                    || rem.starts_with(b"comments-list")
+                    || rem.starts_with(b"comments-area")
+                    || rem.starts_with(b"comment-respond")
+                    || rem.starts_with(b"comment-widget")
+                    || rem.starts_with(b"comment-thread")
+                    || rem.starts_with(b"comments-body")
+                    || rem.starts_with(b"comments-nest")
+            }
+            b's' => rem.starts_with(b"side-content") || rem.starts_with(b"sidebar-content"),
+            b'w' => rem.starts_with(b"wpdiscuz"),
+            _ => false,
+        };
+        if matched {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+#[inline]
+pub(crate) fn is_explicit_comment_or_sidebar(cls: &str, id_attr: &str) -> bool {
+    if matches!(id_attr, "comments" | "respond" | "sidebar" | "wpdcom") {
+        return true;
+    }
+    for s in [cls, id_attr] {
+        let raw = s.as_bytes();
+        if raw.len() < 8 {
+            continue;
+        }
+        if !raw.iter().any(|b| b.is_ascii_uppercase()) {
+            if bytes_is_explicit_comment_or_sidebar(raw) {
+                return true;
+            }
+        } else if raw.len() <= 256 {
+            let mut buf = [0u8; 256];
+            for (dst, &src) in buf[..raw.len()].iter_mut().zip(raw) {
+                *dst = src.to_ascii_lowercase();
+            }
+            if bytes_is_explicit_comment_or_sidebar(&buf[..raw.len()]) {
+                return true;
+            }
+        } else if bytes_is_explicit_comment_or_sidebar(s.to_ascii_lowercase().as_bytes()) {
+            return true;
+        }
+    }
+    false
+}
+
+#[inline]
+pub(crate) fn str_matches_clutter_partial(s: &str) -> bool {
     let raw = s.as_bytes();
-    if raw.len() < 8 {
+    if raw.len() < 7 {
         return false;
     }
     if !raw.iter().any(|b| b.is_ascii_uppercase()) {
@@ -131,14 +277,17 @@ pub fn standardize_pre_clean(doc: &mut Document) {
 
         if matches!(tag, "span" | "div" | "mjx-container" | "math") {
             let is_katex_display = doc.classes(id).any(|c| c.eq_ignore_ascii_case("katex-display"));
+            let is_mwe_math = doc.classes(id).any(|c| c.eq_ignore_ascii_case("mwe-math-element"));
             let is_katex = is_katex_display
+                || is_mwe_math
                 || doc.classes(id).any(|c| c.eq_ignore_ascii_case("katex"))
                 || tag == "mjx-container"
                 || tag == "math";
             if is_katex {
                 let display = is_katex_display
                     || doc.attr(id, "display").map(|d| d.eq_ignore_ascii_case("block")).unwrap_or(false)
-                    || doc.attr(id, "display") == Some("true");
+                    || doc.attr(id, "display") == Some("true")
+                    || (is_mwe_math && doc.classes(id).any(|c| c.eq_ignore_ascii_case("mwe-math-element-block")));
                 if let Some(latex) = extract_tex_annotation(doc, id) {
                     replace_with_math_node(doc, id, &latex, display);
                     continue;
@@ -248,31 +397,64 @@ pub fn standardize_dom(doc: &mut Document, root: NodeId, base: &str, strip_clutt
     removed
 }
 
+fn clean_mediawiki_alttext(raw: &str) -> String {
+    let mut s = raw.trim();
+    if let Some(inner) = s.strip_prefix('{').and_then(|r| r.strip_suffix('}')) {
+        s = inner.trim();
+    }
+    if let Some(rest) = s.strip_prefix("\\displaystyle") {
+        s = rest.trim();
+    }
+    s.to_string()
+}
+
 fn extract_tex_annotation(doc: &Document, root: NodeId) -> Option<String> {
-    if let Some(dl) = doc.attr(root, "data-latex").or_else(|| doc.attr(root, "data-math")) {
+    if let Some(dl) = doc.attr_atom(root, Atom::DATA_LATEX).or_else(|| doc.attr_atom(root, Atom::DATA_MATH)) {
         let t = dl.trim();
         if !t.is_empty() {
             return Some(t.to_string());
         }
     }
+    if doc.tag_atom(root) == Some(Atom::MATH)
+        && let Some(alt) = doc.attr_atom(root, Atom::ALTTEXT)
+    {
+        let cleaned = clean_mediawiki_alttext(alt);
+        if !cleaned.is_empty() {
+            return Some(cleaned);
+        }
+    }
+    let mut alttext_fallback: Option<String> = None;
     let mut cur = doc.nodes[root].first_child();
     while let Some(id) = cur {
         let live = doc.is_live(id);
-        if live && doc.tag(id) == Some("annotation") {
-            let enc = doc.attr(id, "encoding").unwrap_or("");
-            if enc.is_empty()
-                || ascii_contains_ignore_case(enc, "tex")
-                || ascii_contains_ignore_case(enc, "latex")
-            {
-                let t = doc.collect_text(id, "").trim().to_string();
-                if !t.is_empty() {
-                    return Some(t);
+        if live {
+            match doc.tag_atom(id) {
+                Some(Atom::ANNOTATION) => {
+                    let enc = doc.attr_atom(id, Atom::ENCODING).unwrap_or("");
+                    if enc.is_empty()
+                        || ascii_contains_ignore_case(enc, "tex")
+                        || ascii_contains_ignore_case(enc, "latex")
+                    {
+                        let t = doc.collect_text(id, "").trim().to_string();
+                        if !t.is_empty() {
+                            return Some(t);
+                        }
+                    }
                 }
+                Some(Atom::MATH) if alttext_fallback.is_none() => {
+                    if let Some(alt) = doc.attr_atom(id, Atom::ALTTEXT) {
+                        let cleaned = clean_mediawiki_alttext(alt);
+                        if !cleaned.is_empty() {
+                            alttext_fallback = Some(cleaned);
+                        }
+                    }
+                }
+                _ => {}
             }
         }
         cur = doc.next_in_subtree(id, root, live);
     }
-    None
+    alttext_fallback
 }
 
 fn replace_with_math_node(doc: &mut Document, id: NodeId, latex: &str, display: bool) {
@@ -299,7 +481,7 @@ fn matches_clutter_partial_attrs(doc: &Document, first_attr: u32) -> bool {
     false
 }
 
-fn is_code_gutter_cls(doc: &Document, id: NodeId, cls: &str) -> bool {
+pub(crate) fn is_code_gutter_cls(doc: &Document, id: NodeId, cls: &str) -> bool {
     let has_gutter_class = cls
         .split_ascii_whitespace()
         .any(|c| CODE_GUTTER_CLASSES.iter().any(|g| c.eq_ignore_ascii_case(g)));
@@ -316,11 +498,29 @@ fn is_code_gutter_cls(doc: &Document, id: NodeId, cls: &str) -> bool {
             .unwrap_or(false)
 }
 
-fn is_copy_ui_cls(doc: &Document, id: NodeId, cls: &str) -> bool {
+pub(crate) fn is_copy_ui_cls(doc: &Document, id: NodeId, cls: &str) -> bool {
     COPY_UI_PATTERNS
         .iter()
         .any(|p| ascii_contains_ignore_case(cls, p))
         && doc.normalized_text_len(id) <= 24
+}
+
+pub(crate) fn is_heading_anchor_to_drop(doc: &Document, id: NodeId, cls: &str) -> bool {
+    if !doc.has_ancestor_atom(id, HEADING_ATOMS) {
+        return false;
+    }
+    let text = doc.normalized_text(id);
+    let is_symbol_only = matches!(text.as_str(), "" | "#" | "¶" | "§" | "🔗" | "Link");
+    if is_symbol_only {
+        return true;
+    }
+    !cls.is_empty()
+        && text.chars().count() <= 2
+        && cls.split_ascii_whitespace().any(|c| {
+            HEADING_ANCHOR_CLASSES
+                .iter()
+                .any(|pat| c.eq_ignore_ascii_case(pat))
+        })
 }
 
 fn pick_best_srcset_url(srcset: &str) -> Option<String> {
@@ -355,7 +555,7 @@ fn pick_best_srcset_url(srcset: &str) -> Option<String> {
     best_url.map(|s| s.to_string())
 }
 
-fn upgrade_lazy_img(doc: &mut Document, img: NodeId, base: &str) {
+pub(crate) fn upgrade_lazy_img(doc: &mut Document, img: NodeId, base: &str) {
     let cur_src = doc.attr(img, "src").unwrap_or("").trim();
     let needs_upgrade = cur_src.is_empty()
         || url::is_data_url(cur_src)
@@ -403,11 +603,15 @@ fn upgrade_lazy_img(doc: &mut Document, img: NodeId, base: &str) {
 }
 
 fn detect_callout_kind(doc: &Document, id: NodeId) -> Option<&'static str> {
-    if let Some(dc) = doc.attr_atom(id, Atom::DATA_CALLOUT) {
+    let dc = doc.attr_atom(id, Atom::DATA_CALLOUT).unwrap_or("");
+    let cls = doc.attr_atom(id, Atom::CLASS).unwrap_or("");
+    detect_callout_from_attrs(dc, cls)
+}
+
+pub(crate) fn detect_callout_from_attrs(dc: &str, cls: &str) -> Option<&'static str> {
+    if !dc.is_empty() {
         return map_callout_label(dc);
     }
-
-    let cls = doc.attr_atom(id, Atom::CLASS).unwrap_or("");
     if cls.is_empty() {
         return None;
     }
@@ -450,7 +654,7 @@ fn map_callout_label(raw: &str) -> Option<&'static str> {
 }
 
 /// Normalize modern code blocks (`data-language`, `data-lang`, and Shiki line-per-`<span>` newlines).
-fn normalize_pre_code(doc: &mut Document, pre_id: NodeId) {
+pub(crate) fn normalize_pre_code(doc: &mut Document, pre_id: NodeId) {
     let code_node = doc.find_first_atom(pre_id, Atom::CODE);
     let mut lang: Option<String> = None;
     let probe_nodes = [Some(pre_id), code_node, doc.nodes[pre_id].parent()];

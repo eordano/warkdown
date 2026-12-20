@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>warkdown — Hardware Datasheet &amp; Live WASM Engine</title>
-  <meta name="description" content="Very fast zero-dependency Rust HTML5 parser, Mozilla Readability extractor, and Markdown converter. Ships as a native CLI, self-contained HTTPS binary, and 116 KiB gzipped WebAssembly module.">
+  <meta name="description" content="Very fast zero-dependency Rust HTML5 parser, Mozilla Readability extractor, and Markdown converter. Ships as a native CLI, self-contained HTTPS binary, and 135 KiB gzipped WebAssembly module.">
   <script>(()=>{const t=localStorage.getItem("warkdown-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;})();</script>
   <link rel="stylesheet" href="./style.css">
 </head>
@@ -30,7 +30,7 @@
           </svg>
           <span>warkdown</span>
         </a>
-        <span class="rev-tag">v0.1.0</span>
+        <span class="rev-tag">v0.2.0</span>
       </div>
       <nav class="site-nav" aria-label="Primary">
         <a href="#workbench">Playground</a>
@@ -57,7 +57,7 @@
       <dl class="spec-stamps" aria-label="WebAssembly footprint">
         <div class="spec-stamp">
           <dt>WebAssembly</dt>
-          <dd>116&nbsp;KiB gzipped</dd>
+          <dd>135&nbsp;KiB gzipped</dd>
         </div>
       </dl>
     </section>
@@ -312,7 +312,7 @@
             </thead>
             <tbody>
               <tr>
-                <td><code>warkdown.wasm</code></td><td>Core <code>wasm32-unknown-unknown</code></td><td class="num">274 KiB</td><td class="num"><strong>116 KiB</strong></td><td>Browser / Node / Deno / Bun</td>
+                <td><code>warkdown.wasm</code></td><td>Core <code>wasm32-unknown-unknown</code></td><td class="num">329 KiB</td><td class="num"><strong>135 KiB</strong></td><td>Browser / Node / Deno / Bun</td>
                 <td class="dl-cell">
                   <a class="dl-link" href="./warkdown.wasm" download><svg class="ic ic-sm" aria-hidden="true"><use href="#i-dl"/></svg>warkdown.wasm</a>
                   <a class="dl-link" href="./warkdown.mjs" download><svg class="ic ic-sm" aria-hidden="true"><use href="#i-dl"/></svg>warkdown.mjs</a>
@@ -321,18 +321,18 @@
                 </td>
               </tr>
               <tr>
-                <td><code>warkdown.component.wasm</code></td><td>WIT Component (<code>warkdown:html@0.1.0</code>)</td><td class="num">278 KiB</td><td class="num"><strong>117 KiB</strong></td><td>Wasmtime / Component host</td>
+                <td><code>warkdown.component.wasm</code></td><td>WIT Component (<code>warkdown:html@0.1.0</code>)</td><td class="num">333 KiB</td><td class="num"><strong>136 KiB</strong></td><td>Wasmtime / Component host</td>
                 <td class="dl-cell">
                   <a class="dl-link" href="./warkdown.component.wasm" download><svg class="ic ic-sm" aria-hidden="true"><use href="#i-dl"/></svg>component.wasm</a>
                   <a class="dl-link" href="./wit/warkdown.wit"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-file"/></svg>warkdown.wit</a>
                 </td>
               </tr>
               <tr>
-                <td><code>warkdown</code></td><td>Native CLI (<code>md</code>, <code>readable</code>, <code>page</code>)</td><td class="num">737 KiB</td><td class="num">360 KiB</td><td>libc (<code>curl</code> only for <code>page</code>)</td>
+                <td><code>warkdown</code></td><td>Native CLI (<code>md</code>, <code>readable</code>, <code>page</code>)</td><td class="num">837 KiB</td><td class="num">407 KiB</td><td>libc (<code>curl</code> only for <code>page</code>)</td>
                 <td><code class="build-cmd">nix run github:eordano/warkdown</code></td>
               </tr>
               <tr>
-                <td><code>warkdown-standalone</code></td><td>Self-contained HTTPS / SOCKS5h / gzip</td><td class="num">1.78 MiB</td><td class="num">822 KiB</td><td>none (<code>rustls 0.23</code> built-in)</td>
+                <td><code>warkdown-standalone</code></td><td>Self-contained HTTPS / SOCKS5h / gzip</td><td class="num">1.80 MiB</td><td class="num">851 KiB</td><td>none (<code>rustls 0.23</code> built-in)</td>
                 <td><code class="build-cmd">nix run github:eordano/warkdown#standalone</code></td>
               </tr>
             </tbody>
@@ -344,7 +344,7 @@
 
   <footer class="chassis-footer">
     <div class="container footer-inner">
-      <span>warkdown 0.1.0 &middot; MIT License &middot; <a href="https://github.com/eordano/warkdown" target="_blank" rel="noopener">github.com/eordano/warkdown</a></span>
+      <span>warkdown 0.2.0 &middot; MIT License &middot; <a href="https://github.com/eordano/warkdown" target="_blank" rel="noopener">github.com/eordano/warkdown</a></span>
     </div>
   </footer>
 

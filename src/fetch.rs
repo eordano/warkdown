@@ -15,6 +15,8 @@ use crate::url;
 pub const FETCH_LIMIT: usize = 80 * 1024 * 1024;
 pub const FETCH_TIMEOUT_SECS: u64 = 60;
 pub const DEFAULT_MAX_REDIRS: u32 = 5;
+pub const DEFAULT_MAX_HEADER_BYTES: usize = 640 * 1024;
+pub const DEFAULT_MAX_DECOMPRESSED_BYTES: usize = 160 * 1024 * 1024;
 
 const CHROME_UA: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36";
 const FIREFOX_UA: &str = "Mozilla/5.0 (X11; Linux x86_64; rv:155.0) Gecko/20100101 Firefox/155.0";
@@ -50,6 +52,8 @@ pub struct FetchOptions {
     pub limit: usize,
     pub timeout_secs: u64,
     pub max_redirs: u32,
+    pub max_header_bytes: usize,
+    pub max_decompressed_bytes: usize,
     pub browser_profile: BrowserProfile,
     pub user_agent: Option<String>,
     pub accept_language: Option<String>,
@@ -67,6 +71,8 @@ impl Default for FetchOptions {
             limit: FETCH_LIMIT,
             timeout_secs: FETCH_TIMEOUT_SECS,
             max_redirs: DEFAULT_MAX_REDIRS,
+            max_header_bytes: DEFAULT_MAX_HEADER_BYTES,
+            max_decompressed_bytes: DEFAULT_MAX_DECOMPRESSED_BYTES,
             browser_profile: BrowserProfile::Chrome,
             user_agent: None,
             accept_language: None,

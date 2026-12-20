@@ -77,12 +77,14 @@ const NAMED_ENTITIES: &[(&str, &str)] = &[
     ("ang", "\u{2220}"),
     ("apos", "'"),
     ("aring", "\u{00E5}"),
+    ("ast", "*"),
     ("asymp", "\u{2248}"),
     ("atilde", "\u{00E3}"),
     ("auml", "\u{00E4}"),
     ("bdquo", "\u{201E}"),
     ("beta", "\u{03B2}"),
     ("brvbar", "\u{00A6}"),
+    ("bsol", "\\"),
     ("bull", "\u{2022}"),
     ("cap", "\u{2229}"),
     ("ccedil", "\u{00E7}"),
@@ -91,6 +93,9 @@ const NAMED_ENTITIES: &[(&str, &str)] = &[
     ("chi", "\u{03C7}"),
     ("circ", "\u{02C6}"),
     ("clubs", "\u{2663}"),
+    ("colon", ":"),
+    ("comma", ","),
+    ("commat", "@"),
     ("cong", "\u{2245}"),
     ("copy", "\u{00A9}"),
     ("crarr", "\u{21B5}"),
@@ -103,6 +108,7 @@ const NAMED_ENTITIES: &[(&str, &str)] = &[
     ("delta", "\u{03B4}"),
     ("diams", "\u{2666}"),
     ("divide", "\u{00F7}"),
+    ("dollar", "$"),
     ("eacute", "\u{00E9}"),
     ("ecirc", "\u{00EA}"),
     ("egrave", "\u{00E8}"),
@@ -110,11 +116,13 @@ const NAMED_ENTITIES: &[(&str, &str)] = &[
     ("emsp", "\u{2003}"),
     ("ensp", "\u{2002}"),
     ("epsilon", "\u{03B5}"),
+    ("equals", "="),
     ("equiv", "\u{2261}"),
     ("eta", "\u{03B7}"),
     ("eth", "\u{00F0}"),
     ("euml", "\u{00EB}"),
     ("euro", "\u{20AC}"),
+    ("excl", "!"),
     ("exist", "\u{2203}"),
     ("fnof", "\u{0192}"),
     ("forall", "\u{2200}"),
@@ -123,9 +131,11 @@ const NAMED_ENTITIES: &[(&str, &str)] = &[
     ("frac34", "\u{00BE}"),
     ("gamma", "\u{03B3}"),
     ("ge", "\u{2265}"),
+    ("grave", "`"),
     ("gt", ">"),
     ("hArr", "\u{21D4}"),
     ("harr", "\u{2194}"),
+    ("hat", "^"),
     ("hearts", "\u{2665}"),
     ("hellip", "\u{2026}"),
     ("iacute", "\u{00ED}"),
@@ -144,13 +154,17 @@ const NAMED_ENTITIES: &[(&str, &str)] = &[
     ("laquo", "\u{00AB}"),
     ("larr", "\u{2190}"),
     ("lceil", "\u{2308}"),
+    ("lcub", "{"),
     ("ldquo", "\u{201C}"),
     ("le", "\u{2264}"),
     ("lfloor", "\u{230A}"),
     ("lowast", "\u{2217}"),
+    ("lowbar", "_"),
     ("loz", "\u{25CA}"),
+    ("lpar", "("),
     ("lrm", "\u{200E}"),
     ("lsaquo", "\u{2039}"),
+    ("lsqb", "["),
     ("lsquo", "\u{2018}"),
     ("lt", "<"),
     ("macr", "\u{00AF}"),
@@ -158,17 +172,20 @@ const NAMED_ENTITIES: &[(&str, &str)] = &[
     ("micro", "\u{00B5}"),
     ("middot", "\u{00B7}"),
     ("minus", "\u{2212}"),
+    ("mldr", "\u{2026}"),
     ("mu", "\u{03BC}"),
     ("nabla", "\u{2207}"),
     ("nbsp", "\u{00A0}"),
     ("ndash", "\u{2013}"),
     ("ne", "\u{2260}"),
     ("ni", "\u{220B}"),
+    ("nldr", "\u{2025}"),
     ("not", "\u{00AC}"),
     ("notin", "\u{2209}"),
     ("nsub", "\u{2284}"),
     ("ntilde", "\u{00F1}"),
     ("nu", "\u{03BD}"),
+    ("num", "#"),
     ("oacute", "\u{00F3}"),
     ("ocirc", "\u{00F4}"),
     ("oelig", "\u{0153}"),
@@ -186,37 +203,46 @@ const NAMED_ENTITIES: &[(&str, &str)] = &[
     ("ouml", "\u{00F6}"),
     ("para", "\u{00B6}"),
     ("part", "\u{2202}"),
+    ("percnt", "%"),
+    ("period", "."),
     ("permil", "\u{2030}"),
     ("perp", "\u{22A5}"),
     ("phi", "\u{03C6}"),
     ("pi", "\u{03C0}"),
+    ("plus", "+"),
     ("plusmn", "\u{00B1}"),
     ("pound", "\u{00A3}"),
     ("prime", "\u{2032}"),
     ("prod", "\u{220F}"),
     ("prop", "\u{221D}"),
     ("psi", "\u{03C8}"),
+    ("quest", "?"),
     ("quot", "\""),
     ("rArr", "\u{21D2}"),
     ("radic", "\u{221A}"),
     ("raquo", "\u{00BB}"),
     ("rarr", "\u{2192}"),
     ("rceil", "\u{2309}"),
+    ("rcub", "}"),
     ("rdquo", "\u{201D}"),
     ("reg", "\u{00AE}"),
     ("rfloor", "\u{230B}"),
     ("rho", "\u{03C1}"),
     ("rlm", "\u{200F}"),
+    ("rpar", ")"),
     ("rsaquo", "\u{203A}"),
+    ("rsqb", "]"),
     ("rsquo", "\u{2019}"),
     ("sbquo", "\u{201A}"),
     ("scaron", "\u{0161}"),
     ("sdot", "\u{22C5}"),
     ("sect", "\u{00A7}"),
+    ("semi", ";"),
     ("shy", "\u{00AD}"),
     ("sigma", "\u{03C3}"),
     ("sigmaf", "\u{03C2}"),
     ("sim", "\u{223C}"),
+    ("sol", "/"),
     ("spades", "\u{2660}"),
     ("sub", "\u{2282}"),
     ("sube", "\u{2286}"),
@@ -243,6 +269,8 @@ const NAMED_ENTITIES: &[(&str, &str)] = &[
     ("uml", "\u{00A8}"),
     ("upsilon", "\u{03C5}"),
     ("uuml", "\u{00FC}"),
+    ("verbar", "|"),
+    ("vert", "|"),
     ("xi", "\u{03BE}"),
     ("yacute", "\u{00FD}"),
     ("yen", "\u{00A5}"),
@@ -252,10 +280,39 @@ const NAMED_ENTITIES: &[(&str, &str)] = &[
     ("zwnj", "\u{200C}"),
 ];
 
-/// Hard safety caps to prevent memory/stack exhaustion on hostile HTML (especially in WASM).
+/// Default safety caps to prevent memory/stack exhaustion on hostile HTML (especially in WASM).
 pub const MAX_OPEN_DEPTH: usize = 2_560;
 pub const MAX_NODES: usize = 2_500_000;
 pub const MAX_ATTRS_PER_ELEMENT: usize = 1_280;
+
+/// Runtime-configurable safety limits for HTML parsing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParseLimits {
+    pub max_open_depth: usize,
+    pub max_nodes: usize,
+    pub max_attrs_per_element: usize,
+}
+
+impl Default for ParseLimits {
+    fn default() -> Self {
+        Self {
+            max_open_depth: MAX_OPEN_DEPTH,
+            max_nodes: MAX_NODES,
+            max_attrs_per_element: MAX_ATTRS_PER_ELEMENT,
+        }
+    }
+}
+
+impl ParseLimits {
+    #[inline]
+    pub fn normalized(self) -> Self {
+        Self {
+            max_open_depth: self.max_open_depth.max(1),
+            max_nodes: self.max_nodes.max(1),
+            max_attrs_per_element: self.max_attrs_per_element.max(1),
+        }
+    }
+}
 
 enum EntityOut {
     Str(&'static str),
@@ -509,10 +566,10 @@ impl OpenStack {
     }
 
     #[inline]
-    fn push(&mut self, id: NodeId) {
+    fn push(&mut self, id: NodeId, max_open_depth: usize) -> bool {
         let total = self.len();
-        if total >= MAX_OPEN_DEPTH {
-            return;
+        if total >= max_open_depth {
+            return false;
         }
         if self.inline_len < OPEN_INLINE_CAP {
             self.inline[self.inline_len] = id;
@@ -520,6 +577,7 @@ impl OpenStack {
         } else {
             self.overflow.push(id);
         }
+        true
     }
 
     #[inline]
@@ -550,28 +608,45 @@ impl OpenStack {
     }
 }
 
-/// Parse HTML into a flat-arena `Document` (zero per-node/per-attr/per-text heap allocations).
+/// Parse HTML into a flat-arena `Document` using default `ParseLimits`.
 pub fn parse(input: &str) -> Document {
-    let mut doc = Document::with_capacity_for_html(input.len(), MAX_NODES);
+    parse_with_limits(input, ParseLimits::default())
+}
+
+/// Parse HTML into a flat-arena `Document` with runtime-configurable `ParseLimits`.
+pub fn parse_with_limits(input: &str, limits: ParseLimits) -> Document {
+    let limits = limits.normalized();
+    let max_nodes = limits.max_nodes;
+    let max_open_depth = limits.max_open_depth;
+    let max_attrs = limits.max_attrs_per_element;
+
+    let mut doc = Document::with_capacity_for_html(input.len(), max_nodes);
     let mut open = OpenStack::new(doc.root);
 
     let bytes = input.as_bytes();
     let len = bytes.len();
     let mut i = 0;
+    let mut head_depth = 0usize;
 
     while i < len {
+        if head_depth != 0 && open.len() <= head_depth {
+            head_depth = 0;
+        }
         if bytes[i] != b'<' {
             let start = i;
             i = match bytes[i + 1..].iter().position(|&b| b == b'<') {
                 Some(rel) => i + 1 + rel,
                 None => len,
             };
-            push_text_decoded(&mut doc, open.last(), &input[start..i]);
+            let added = push_text_decoded(&mut doc, open.last(), &input[start..i], max_nodes);
+            if head_depth == 0 && added > 0 {
+                doc.body_text_upper_bound = doc.body_text_upper_bound.saturating_add(added + 1);
+            }
             continue;
         }
 
         if i + 1 >= len {
-            push_text_raw(&mut doc, open.last(), "<");
+            push_text_raw(&mut doc, open.last(), "<", max_nodes);
             break;
         }
 
@@ -579,15 +654,19 @@ pub fn parse(input: &str) -> Document {
             let content_start = i + 4;
             doc.has_comment = true;
             if let Some(rel) = find_bytes(&bytes[content_start..], b"-->") {
-                if doc.nodes.len() < MAX_NODES {
+                if doc.nodes.len() < max_nodes {
                     let cid = doc.alloc_comment(&input[content_start..content_start + rel]);
                     doc.append_child(open.last(), cid);
+                } else {
+                    doc.limits_hit.max_nodes = true;
                 }
                 i = content_start + rel + 3;
             } else {
-                if doc.nodes.len() < MAX_NODES {
+                if doc.nodes.len() < max_nodes {
                     let cid = doc.alloc_comment(&input[content_start..]);
                     doc.append_child(open.last(), cid);
+                } else {
+                    doc.limits_hit.max_nodes = true;
                 }
                 i = len;
             }
@@ -597,10 +676,10 @@ pub fn parse(input: &str) -> Document {
         if bytes[i..].starts_with(b"<![CDATA[") {
             let content_start = i + 9;
             if let Some(rel) = find_bytes(&bytes[content_start..], b"]]>") {
-                push_text_raw(&mut doc, open.last(), &input[content_start..content_start + rel]);
+                push_text_raw(&mut doc, open.last(), &input[content_start..content_start + rel], max_nodes);
                 i = content_start + rel + 3;
             } else {
-                push_text_raw(&mut doc, open.last(), &input[content_start..]);
+                push_text_raw(&mut doc, open.last(), &input[content_start..], max_nodes);
                 i = len;
             }
             continue;
@@ -641,7 +720,7 @@ pub fn parse(input: &str) -> Document {
         }
 
         if !bytes[i + 1].is_ascii_alphabetic() {
-            push_text_raw(&mut doc, open.last(), "<");
+            push_text_raw(&mut doc, open.last(), "<", max_nodes);
             i += 1;
             continue;
         }
@@ -655,7 +734,10 @@ pub fn parse(input: &str) -> Document {
             j += 1;
         }
         let tag = doc.intern_atom(&input[i + 1..j]);
-        let can_alloc = doc.nodes.len() < MAX_NODES;
+        let can_alloc = doc.nodes.len() < max_nodes;
+        if !can_alloc {
+            doc.limits_hit.max_nodes = true;
+        }
 
         let mut first_attr = NO_ATTR;
         let mut last_attr = NO_ATTR;
@@ -725,20 +807,32 @@ pub fn parse(input: &str) -> Document {
             } else {
                 ""
             };
-            if can_alloc && !raw_attr.is_empty() && attr_count < MAX_ATTRS_PER_ELEMENT {
+            if can_alloc && !raw_attr.is_empty() && attr_count < max_attrs {
                 let attr_name = doc.intern_atom(raw_attr);
-                let mut dup = false;
+                let mut dup_idx = NO_ATTR;
                 let mut cur = first_attr;
                 while cur != NO_ATTR {
                     let entry = doc.attrs[cur as usize];
                     if entry.key == attr_name || doc.atom_str(entry.key) == doc.atom_str(attr_name)
                     {
-                        dup = true;
+                        dup_idx = cur;
                         break;
                     }
                     cur = entry.next;
                 }
-                if !dup {
+                if dup_idx != NO_ATTR {
+                    if attr_name == Atom::ALT
+                        && doc.attrs[dup_idx as usize].val.is_empty()
+                        && !raw_val.is_empty()
+                    {
+                        let start = doc.text_buf.len();
+                        decode_entities_into(raw_val, &mut doc.text_buf);
+                        doc.attrs[dup_idx as usize].val = TextSpan {
+                            start: start as u32,
+                            len: (doc.text_buf.len() - start) as u32,
+                        };
+                    }
+                } else {
                     let val_span = if raw_val.is_empty() {
                         TextSpan::EMPTY
                     } else {
@@ -780,6 +874,8 @@ pub fn parse(input: &str) -> Document {
                     last_attr = idx;
                     attr_count += 1;
                 }
+            } else if can_alloc && !raw_attr.is_empty() {
+                doc.limits_hit.max_attrs_per_element = true;
             }
         }
         i = j;
@@ -842,6 +938,7 @@ pub fn parse(input: &str) -> Document {
         doc.append_child(parent, eid);
         if is_head && doc.head.is_none() {
             doc.head = Some(eid);
+            head_depth = open.len();
         }
 
         if void || self_closing {
@@ -851,21 +948,25 @@ pub fn parse(input: &str) -> Document {
         if let Some(raw) = raw_slice {
             if !raw.is_empty() {
                 if rcdata {
-                    push_text_decoded(&mut doc, eid, raw);
+                    push_text_decoded(&mut doc, eid, raw, max_nodes);
                 } else {
-                    push_text_raw(&mut doc, eid, raw);
+                    push_text_raw(&mut doc, eid, raw, max_nodes);
                 }
             }
             continue;
         }
 
-        open.push(eid);
+        if !open.push(eid, max_open_depth) {
+            doc.limits_hit.max_open_depth = true;
+        } else if open.len() > doc.max_depth_seen {
+            doc.max_depth_seen = open.len();
+        }
     }
 
     doc
 }
 
-fn push_text_raw(doc: &mut Document, parent: NodeId, text: &str) {
+fn push_text_raw(doc: &mut Document, parent: NodeId, text: &str, max_nodes: usize) {
     if text.is_empty() {
         return;
     }
@@ -886,36 +987,42 @@ fn push_text_raw(doc: &mut Document, parent: NodeId, text: &str) {
                 return;
             }
         }
-    if doc.nodes.len() >= MAX_NODES {
+    if doc.nodes.len() >= max_nodes {
+        doc.limits_hit.max_nodes = true;
         return;
     }
     let tid = doc.alloc_text(text);
     doc.append_child(parent, tid);
 }
 
-fn push_text_decoded(doc: &mut Document, parent: NodeId, raw: &str) {
+fn push_text_decoded(doc: &mut Document, parent: NodeId, raw: &str, max_nodes: usize) -> usize {
     if raw.is_empty() {
-        return;
+        return 0;
     }
     if let Some(last) = doc.nodes[parent].last_child()
         && let NodeKind::Text(span) = doc.nodes[last].kind {
             if (span.start as usize) + (span.len as usize) == doc.text_buf.len() {
+                let before = doc.text_buf.len();
                 decode_entities_into(raw, &mut doc.text_buf);
+                let added = doc.text_buf.len() - before;
                 if let NodeKind::Text(ref mut s) = doc.nodes[last].kind {
                     s.len = (doc.text_buf.len() - span.start as usize) as u32;
                 }
-                return;
+                return added;
             } else {
                 let mut combined = String::with_capacity(span.len as usize + raw.len());
                 combined.push_str(doc.span_str(span));
+                let before = combined.len();
                 decode_entities_into(raw, &mut combined);
+                let added = combined.len() - before;
                 let new_span = doc.push_span(&combined);
                 doc.nodes[last].kind = NodeKind::Text(new_span);
-                return;
+                return added;
             }
         }
-    if doc.nodes.len() >= MAX_NODES {
-        return;
+    if doc.nodes.len() >= max_nodes {
+        doc.limits_hit.max_nodes = true;
+        return 0;
     }
     let start = doc.text_buf.len();
     decode_entities_into(raw, &mut doc.text_buf);
@@ -927,6 +1034,7 @@ fn push_text_decoded(doc: &mut Document, parent: NodeId, raw: &str) {
         }));
         doc.append_child(parent, tid);
     }
+    len
 }
 
 fn apply_implicit_closes(doc: &Document, open: &mut OpenStack, tag: Atom) {

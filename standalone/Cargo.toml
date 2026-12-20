@@ -1,6 +1,6 @@
 [package]
 name = "warkdown-standalone"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Self-contained single-binary warkdown with built-in HTTP/1.1, rustls TLS, SOCKS5h, and gzip (zero external binaries)"
 license = "MIT"

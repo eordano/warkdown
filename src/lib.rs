@@ -24,9 +24,11 @@ pub mod url;
 #[cfg(target_arch = "wasm32")]
 mod wit_abi;
 
+pub use crate::dom::LimitHits;
+pub use crate::html::ParseLimits;
 use crate::readability::ReadabilityOptions;
 
-/// High-level helper: convert HTML string to clean Markdown.
+/// High-level helper: convert HTML string to clean Markdown using default limits.
 pub fn html_to_markdown(
     html_str: &str,
     base_url: &str,
@@ -34,14 +36,41 @@ pub fn html_to_markdown(
     strip_chrome: bool,
     add_title_heading: bool,
 ) -> String {
-    let (mut body, title, _rendition) = if strip_chrome {
-        page::html_body(html_str, base_url, use_readability)
+    html_to_markdown_with_limits(
+        html_str,
+        base_url,
+        use_readability,
+        strip_chrome,
+        add_title_heading,
+        html::ParseLimits::default(),
+        markdown::DEFAULT_MAX_MD_DEPTH,
+    )
+    .0
+}
+
+/// High-level helper: convert HTML string to clean Markdown with runtime-configurable limits,
+/// returning `(markdown, limits_hit)`.
+pub fn html_to_markdown_with_limits(
+    html_str: &str,
+    base_url: &str,
+    use_readability: bool,
+    strip_chrome: bool,
+    add_title_heading: bool,
+    parse_limits: html::ParseLimits,
+    max_md_depth: usize,
+) -> (String, dom::LimitHits) {
+    let (mut body, title, _rendition, mut hits) = if strip_chrome {
+        page::html_body_with_limits(html_str, base_url, use_readability, parse_limits, max_md_depth)
     } else {
-        let mut doc = html::parse(html_str);
+        let mut doc = html::parse_with_limits(html_str, parse_limits);
+        let mut h = doc.limits_hit;
+        let resolved_base = clean::resolve_base_url(&doc, base_url);
         let title = clean::page_title(&doc);
-        clean::clean(&mut doc, base_url, false);
-        let root = doc.find_first_tag(doc.root, "body").unwrap_or(doc.root);
-        (markdown::convert(&doc, root), title, "page".to_string())
+        clean::clean(&mut doc, &resolved_base, false);
+        let root = doc.find_html_body().unwrap_or(doc.root);
+        let (md, md_hit) = markdown::convert_with_report(&doc, root, max_md_depth);
+        h.max_md_depth |= md_hit;
+        (md, title, "page".to_string(), h)
     };
     body = markdown::tidy(&body);
     if add_title_heading && !title.is_empty() {
@@ -54,7 +83,8 @@ pub fn html_to_markdown(
             body = format!("# {title}\n\n{body}");
         }
     }
-    body
+    let _ = &mut hits;
+    (body, hits)
 }
 
 /// High-level helper: extract readable article from HTML.
@@ -63,14 +93,25 @@ pub fn extract_readability(
     base_url: &str,
     keep_classes: bool,
 ) -> Option<readability::Article> {
+    extract_readability_with_limits(html_str, base_url, keep_classes, html::ParseLimits::default()).0
+}
+
+/// High-level helper: extract readable article from HTML with custom `ParseLimits`.
+pub fn extract_readability_with_limits(
+    html_str: &str,
+    base_url: &str,
+    keep_classes: bool,
+    parse_limits: html::ParseLimits,
+) -> (Option<readability::Article>, dom::LimitHits) {
     let opts = ReadabilityOptions {
         base_url: base_url.to_string(),
         keep_classes,
         char_threshold: 500,
         keep_low_confidence: true,
         check_readerable: false,
+        parse_limits,
     };
-    readability::extract(html_str, &opts)
+    readability::extract_with_report(html_str, &opts)
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -214,6 +255,111 @@ mod wasm_abi {
         store_result(out.into_bytes())
     }
 
+    fn json_usize_any(obj: &json::JsonValue, keys: &[&str]) -> Option<usize> {
+        for &k in keys {
+            if let Some(n) = obj.get(k).and_then(|v| v.as_u64()) {
+                return Some(n as usize);
+            }
+        }
+        None
+    }
+
+    fn parse_limits_from_json(obj: &json::JsonValue) -> (html::ParseLimits, usize) {
+        let mut limits = html::ParseLimits::default();
+        if let Some(n) = json_usize_any(obj, &["max_nodes", "maxNodes"]) {
+            limits.max_nodes = n;
+        }
+        if let Some(n) = json_usize_any(obj, &["max_depth", "maxDepth", "max_open_depth", "maxOpenDepth"]) {
+            limits.max_open_depth = n;
+        }
+        if let Some(n) = json_usize_any(obj, &["max_attrs", "maxAttrs", "max_attrs_per_element", "maxAttrsPerElement"]) {
+            limits.max_attrs_per_element = n;
+        }
+        let max_md_depth = json_usize_any(obj, &["max_md_depth", "maxMdDepth"])
+            .unwrap_or(markdown::DEFAULT_MAX_MD_DEPTH);
+        (limits, max_md_depth)
+    }
+
+    /// Convert HTML bytes to Markdown using JSON options (supports runtime limits).
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn warkdown_html_to_markdown_json(
+        html_ptr: *const u8,
+        html_len: usize,
+        opts_ptr: *const u8,
+        opts_len: usize,
+    ) -> usize {
+        let html_bytes = unsafe { slice_from_raw(html_ptr, html_len) };
+        let opts_raw =
+            std::str::from_utf8(unsafe { slice_from_raw(opts_ptr, opts_len) }).unwrap_or("{}");
+        let parsed = json::parse(opts_raw).unwrap_or(json::JsonValue::Object(vec![]));
+        let html_str = encoding::decode(html_bytes, "", true);
+        let base_str = parsed
+            .get("baseUrl")
+            .or_else(|| parsed.get("base_url"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let use_readability = parsed
+            .get("readability")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let strip_chrome = parsed
+            .get("stripChrome")
+            .or_else(|| parsed.get("strip_chrome"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let add_title = parsed
+            .get("addTitle")
+            .or_else(|| parsed.get("add_title"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let (parse_limits, max_md_depth) = parse_limits_from_json(&parsed);
+        let (md, _) = html_to_markdown_with_limits(
+            &html_str,
+            base_str,
+            use_readability,
+            strip_chrome,
+            add_title,
+            parse_limits,
+            max_md_depth,
+        );
+        store_result(md.into_bytes())
+    }
+
+    /// Extract Readability article using JSON options (supports runtime limits; `as_html` selects HTML vs JSON output).
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn warkdown_readability_opts_json(
+        html_ptr: *const u8,
+        html_len: usize,
+        opts_ptr: *const u8,
+        opts_len: usize,
+        as_html: u32,
+    ) -> usize {
+        let html_bytes = unsafe { slice_from_raw(html_ptr, html_len) };
+        let opts_raw =
+            std::str::from_utf8(unsafe { slice_from_raw(opts_ptr, opts_len) }).unwrap_or("{}");
+        let parsed = json::parse(opts_raw).unwrap_or(json::JsonValue::Object(vec![]));
+        let html_str = encoding::decode(html_bytes, "", true);
+        let base_str = parsed
+            .get("baseUrl")
+            .or_else(|| parsed.get("base_url"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let keep_classes = parsed
+            .get("keepClasses")
+            .or_else(|| parsed.get("keep_classes"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let (parse_limits, _) = parse_limits_from_json(&parsed);
+        let (art, _) = extract_readability_with_limits(&html_str, base_str, keep_classes, parse_limits);
+        let out = match (as_html != 0, art) {
+            (true, Some(article)) => article.to_standalone_html(),
+            (true, None) => String::new(),
+            (false, Some(article)) => article.to_json_value().to_compact_string(),
+            (false, None) => "null".to_string(),
+        };
+        store_result(out.into_bytes())
+    }
+
     /// Run full `page-markdown` render pipeline from raw response bytes + JSON options.
     /// Returns JSON `{"markdown": "...", "meta": {...}}`.
     #[unsafe(no_mangle)]
@@ -260,6 +406,7 @@ mod wasm_abi {
             body,
             clipped,
         };
+        let (parse_limits, max_md_depth) = parse_limits_from_json(&parsed);
         let render_opts = RenderOptions {
             archive_url: parsed
                 .get("archive_url")
@@ -271,15 +418,14 @@ mod wasm_abi {
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string(),
-            max_bytes: parsed
-                .get("max_bytes")
-                .and_then(|v| v.as_u64())
-                .map(|n| n as usize)
+            max_bytes: json_usize_any(&parsed, &["max_bytes", "maxBytes"])
                 .unwrap_or(page::DEFAULT_MAX_BYTES),
             use_readability: parsed
                 .get("readability")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(true),
+            parse_limits,
+            max_md_depth,
         };
 
         let (md, meta) = page::render(&page_input, &render_opts);

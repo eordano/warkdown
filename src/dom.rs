@@ -170,6 +170,7 @@ define_static_atoms! {
     ABBR = "abbr",
     ADDRESS = "address",
     ALT = "alt",
+    ALTTEXT = "alttext",
     ANNOTATION = "annotation",
     AREA = "area",
     ARIA_HIDDEN = "aria-hidden",
@@ -182,6 +183,7 @@ define_static_atoms! {
     BDO = "bdo",
     BLOCKQUOTE = "blockquote",
     BODY = "body",
+    BORDER = "border",
     BR = "br",
     BUTTON = "button",
     CANVAS = "canvas",
@@ -203,10 +205,13 @@ define_static_atoms! {
     DATA_LATEX = "data-latex",
     DATA_LAZY_SRC = "data-lazy-src",
     DATA_MATH = "data-math",
+    DATA_NOSNIPPET = "data-nosnippet",
     DATA_ORIGINAL = "data-original",
+    DATA_ROLE = "data-role",
     DATA_SRC = "data-src",
     DATA_SRCSET = "data-srcset",
     DATA_SYNTAX = "data-syntax",
+    DATA_TESTID = "data-testid",
     DATA_WARKDOWN_CALLOUT = "data-warkdown-callout",
     DATA_WARKDOWN_LANG = "data-warkdown-lang",
     DATA_WARKDOWN_MATH = "data-warkdown-math",
@@ -250,6 +255,8 @@ define_static_atoms! {
     IMG = "img",
     INPUT = "input",
     INS = "ins",
+    ITEMPROP = "itemprop",
+    ITEMTYPE = "itemtype",
     KBD = "kbd",
     LABEL = "label",
     LANG = "lang",
@@ -388,6 +395,50 @@ impl Node {
     }
 }
 
+/// Records which configurable safety limits were reached while parsing/converting a document.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LimitHits {
+    pub max_open_depth: bool,
+    pub max_nodes: bool,
+    pub max_attrs_per_element: bool,
+    pub max_md_depth: bool,
+}
+
+impl LimitHits {
+    #[inline]
+    pub fn any(self) -> bool {
+        self.max_open_depth
+            || self.max_nodes
+            || self.max_attrs_per_element
+            || self.max_md_depth
+    }
+
+    #[inline]
+    pub fn merge(&mut self, other: Self) {
+        self.max_open_depth |= other.max_open_depth;
+        self.max_nodes |= other.max_nodes;
+        self.max_attrs_per_element |= other.max_attrs_per_element;
+        self.max_md_depth |= other.max_md_depth;
+    }
+
+    pub fn names(self) -> Vec<&'static str> {
+        let mut out = Vec::new();
+        if self.max_nodes {
+            out.push("max_nodes");
+        }
+        if self.max_open_depth {
+            out.push("max_depth");
+        }
+        if self.max_attrs_per_element {
+            out.push("max_attrs");
+        }
+        if self.max_md_depth {
+            out.push("max_md_depth");
+        }
+        out
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Document {
     pub nodes: Vec<Node>,
@@ -404,6 +455,9 @@ pub struct Document {
     pub has_ld_json: bool,
     pub has_body_meta_or_ldjson: bool,
     pub has_callout: bool,
+    pub body_text_upper_bound: usize,
+    pub max_depth_seen: usize,
+    pub limits_hit: LimitHits,
 }
 
 impl Default for Document {
@@ -422,9 +476,10 @@ impl Document {
     }
 
     pub fn with_capacity_for_html(html_len: usize, max_nodes: usize) -> Self {
-        let est_nodes = (html_len / 20 + 32).clamp(32, max_nodes);
+        let cap = max_nodes.max(1);
+        let est_nodes = (html_len / 20 + 32).min(cap).max(1);
         let est_text = (html_len + (html_len / 4).min(256 * 1024) + 1024).min(16 * 1024 * 1024);
-        let est_attrs = (html_len / 48 + 16).clamp(16, max_nodes);
+        let est_attrs = (html_len / 48 + 16).min(cap).max(1);
         Self::with_capacities(est_nodes, est_text, est_attrs)
     }
 
@@ -454,6 +509,9 @@ impl Document {
             has_ld_json: false,
             has_body_meta_or_ldjson: false,
             has_callout: false,
+            body_text_upper_bound: 0,
+            max_depth_seen: 0,
+            limits_hit: LimitHits::default(),
         }
     }
 
@@ -1134,6 +1192,47 @@ impl Document {
         None
     }
 
+    /// Return true if any live element in `root` reaches nesting depth >= `max_depth`.
+    pub fn subtree_depth_exceeds(&self, root: NodeId, max_depth: usize) -> bool {
+        if self.max_depth_seen < max_depth && self.nodes.len() <= max_depth {
+            return false;
+        }
+        let mut depth = 0usize;
+        let mut cur = self.nodes[root].first_child();
+        while let Some(id) = cur {
+            if !self.nodes[id].detached
+                && let NodeKind::Element(_) = self.nodes[id].kind
+                && let Some(ch) = self.nodes[id].first_child()
+            {
+                depth += 1;
+                if depth >= max_depth {
+                    return true;
+                }
+                cur = Some(ch);
+                continue;
+            }
+            let mut next = None;
+            let mut p = id;
+            while p != root {
+                if let Some(sib) = self.nodes[p].next_sibling() {
+                    next = Some(sib);
+                    break;
+                }
+                match self.nodes[p].parent() {
+                    Some(par) => {
+                        p = par;
+                        if p != root {
+                            depth = depth.saturating_sub(1);
+                        }
+                    }
+                    None => break,
+                }
+            }
+            cur = next;
+        }
+        false
+    }
+
     pub fn find_first_atom(&self, root: NodeId, tag: Atom) -> Option<NodeId> {
         let mut cur = self.nodes[root].first_child();
         while let Some(id) = cur {
@@ -1148,6 +1247,35 @@ impl Document {
                 cur = self.next_in_subtree(id, root, true);
             } else {
                 cur = self.next_after_subtree(id, root);
+            }
+        }
+        None
+    }
+
+    /// Return the HTML `<body>` element only when its parent is `<html>`, `<head>`, or `self.root`
+    /// (handles malformed nested `<html><head>...<html><body>` while avoiding nested `<BODY>`
+    /// tags inside non-HTML XML documents like `<GUIDE><STYLEPOINT><BODY>`).
+    pub fn find_html_body(&self) -> Option<NodeId> {
+        let mut cur = self.nodes[self.root].first_child();
+        while let Some(id) = cur {
+            if self.nodes[id].detached {
+                cur = self.next_after_subtree(id, self.root);
+                continue;
+            }
+            if let NodeKind::Element(e) = self.nodes[id].kind {
+                if e.tag == Atom::BODY {
+                    let parent_ok = match self.nodes[id].parent() {
+                        None => true,
+                        Some(p) if p == self.root => true,
+                        Some(p) => matches!(self.tag_atom(p), Some(Atom::HTML | Atom::HEAD)),
+                    };
+                    if parent_ok {
+                        return Some(id);
+                    }
+                }
+                cur = self.next_in_subtree(id, self.root, true);
+            } else {
+                cur = self.next_after_subtree(id, self.root);
             }
         }
         None

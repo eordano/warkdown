@@ -19,7 +19,19 @@ export type WarkdownWorkerWasmSource =
   | ArrayBuffer
   | WebAssembly.Module;
 
-export interface HtmlToMarkdownOptions {
+/** Runtime-configurable safety limits for HTML parsing and Markdown conversion. */
+export interface WarkdownLimits {
+  /** Maximum HTML DOM nodes allocated (default: `2_500_000`). */
+  maxNodes?: number;
+  /** Maximum HTML open-element nesting depth (default: `2_560`). */
+  maxDepth?: number;
+  /** Maximum attributes kept per HTML element (default: `1_280`). */
+  maxAttrs?: number;
+  /** Maximum Markdown converter recursion depth (default: `384`). */
+  maxMdDepth?: number;
+}
+
+export interface HtmlToMarkdownOptions extends WarkdownLimits {
   /** Base URL used to resolve relative links and images (RFC 3986). */
   baseUrl?: string;
   /** Run Mozilla Readability extraction before converting (default: `true`). */
@@ -30,7 +42,7 @@ export interface HtmlToMarkdownOptions {
   addTitle?: boolean;
 }
 
-export interface ReadabilityOptions {
+export interface ReadabilityOptions extends WarkdownLimits {
   /** Base URL used to resolve relative links and images (RFC 3986). */
   baseUrl?: string;
   /** Preserve `class` attributes in extracted HTML (default: `false`). */
@@ -50,7 +62,7 @@ export interface ReadabilityArticle {
   "text-content": string;
 }
 
-export interface RenderPageOptions {
+export interface RenderPageOptions extends WarkdownLimits {
   /** Requested URL recorded in YAML front matter and used for link resolution. */
   url?: string;
   /** Final URL after redirects (defaults to `url`). */
@@ -69,6 +81,11 @@ export interface RenderPageOptions {
   max_bytes?: number;
   /** Enable Mozilla Readability pass for HTML inputs (default: `true`). */
   readability?: boolean;
+  /** Snake-case aliases accepted by `renderPage`. */
+  max_nodes?: number;
+  max_depth?: number;
+  max_attrs?: number;
+  max_md_depth?: number;
 }
 
 export type PageKind = "html" | "json" | "markdown" | "text" | "code" | "binary";
@@ -100,6 +117,8 @@ export interface PageMeta {
   bytes: number;
   raw_bytes: number;
   estimated_tokens: number;
+  /** Present only when a runtime safety limit (`max_nodes`, `max_depth`, `max_attrs`, `max_md_depth`) was reached. */
+  limits_hit?: string[];
 }
 
 export interface RenderPageResult {

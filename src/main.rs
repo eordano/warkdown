@@ -7,10 +7,12 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use warkdown::cli::{
-    self, normalize_url_input, parse_byte_size, parse_fetch_flag, prog_name, report_unknown_opt,
-    split_opt, take_val, write_page_dir,
+    self, normalize_url_input, parse_byte_size, parse_fetch_flag, parse_limit_flag, prog_name,
+    report_unknown_opt, split_opt, take_val, warn_limit_hits, write_page_dir,
 };
 use warkdown::fetch::{self, FetchOptions};
+use warkdown::html::ParseLimits;
+use warkdown::markdown::DEFAULT_MAX_MD_DEPTH;
 use warkdown::page::{self, PageInput, RenderOptions, DEFAULT_MAX_BYTES, HEADROOM};
 
 fn print_usage() {
@@ -26,7 +28,9 @@ USAGE:
                                            Fetch URL and render page.md + page.json + source.*
 
 MD / FETCH OPTIONS:
-  --base, -b URL          Base URL for resolving relative links/images (auto-set for URL inputs)
+  --base-url-for-links URL
+                          Override base URL for resolving relative links/images on file/stdin
+                          inputs (auto-detected from URL, <base>, canonical, or og:url)
   -o, --output PATH       Write output to file instead of stdout
   --no-readability,--full Skip readability extraction; clean DOM directly
   --no-chrome-strip       Keep nav/aside/header/footer chrome
@@ -38,7 +42,8 @@ MD / FETCH OPTIONS:
   -q, --quiet             Suppress non-error stderr messages
 
 READABLE OPTIONS (readability-cli compatible):
-  --base, -b URL          Base URL for resolving relative links/images
+  --base-url-for-links URL
+                          Override base URL for relative links/images (aliases: --base, -b)
   -o, --output PATH       Write output to file instead of stdout
   --json, -j              Output article JSON (title, html-content, text-content, ...)
   --keep-classes          Preserve class attributes in extracted HTML
@@ -62,7 +67,16 @@ HTTP / PAGE OPTIONS (work on page, fetch, and URL inputs):
   --max-redirs N                Maximum HTTP redirects (default: 5)
   --curl-bin PATH               Curl binary to invoke (e.g. curl_chrome116 / curl-impersonate)
   --curl-arg ARG                Extra raw argument forwarded to curl (repeatable)
-  -- [CURL_ARGS...]             Forward remaining arguments to curl (in page mode)"
+  -- [CURL_ARGS...]             Forward remaining arguments to curl (in page mode)
+
+SAFETY LIMITS (all runtime-configurable; warnings print to stderr if hit):
+  --max-nodes N                 Max HTML DOM nodes (default: 2500000; accepts k/m suffixes)
+  --max-depth N                 Max HTML open-element nesting depth (default: 2560)
+  --max-attrs N                 Max attributes per HTML element (default: 1280)
+  --max-md-depth N              Max Markdown converter recursion depth (default: 384)
+  --max-fetch-bytes SIZE        Max raw HTTP response bytes to read (default: 80M)
+  --max-header-bytes SIZE       Max HTTP response header bytes (default: 640k)
+  --max-decompressed-bytes SIZE Max gunzip/deflate body bytes (default: 160M)"
     );
 }
 
@@ -74,6 +88,8 @@ fn run_page(args: &[String]) -> u8 {
     let mut positional: Vec<String> = Vec::new();
     let mut archive_url = String::new();
     let mut max_bytes = DEFAULT_MAX_BYTES;
+    let mut parse_limits = ParseLimits::default();
+    let mut max_md_depth = DEFAULT_MAX_MD_DEPTH;
     let mut use_browser = true;
     let mut use_readability = true;
     let mut quiet = false;
@@ -90,6 +106,21 @@ fn run_page(args: &[String]) -> u8 {
         if let Some(res) =
             parse_fetch_flag("page-markdown", flag, inline, args, &mut i, &mut fetch_opts, true)
         {
+            if let Err(c) = res {
+                return c;
+            }
+            i += 1;
+            continue;
+        }
+        if let Some(res) = parse_limit_flag(
+            "page-markdown",
+            flag,
+            inline,
+            args,
+            &mut i,
+            &mut parse_limits,
+            &mut max_md_depth,
+        ) {
             if let Err(c) = res {
                 return c;
             }
@@ -188,6 +219,8 @@ fn run_page(args: &[String]) -> u8 {
         fetched_at: fetch::utc_now_rfc3339(),
         max_bytes,
         use_readability,
+        parse_limits,
+        max_md_depth,
     };
 
     let fetch_opts_for_browser = fetch_opts.clone();
@@ -195,6 +228,7 @@ fn run_page(args: &[String]) -> u8 {
         use_browser.then_some(move |u: &str| fetch::render_dom(u, &fetch_opts_for_browser));
 
     let (markdown_out, meta) = page::render_with_browser(&fetched, &opts, rerender);
+    warn_limit_hits("page-markdown", meta.limits_hit, parse_limits, max_md_depth, quiet);
 
     write_page_dir("page-markdown", outdir, &fetched, &markdown_out, &meta, quiet)
 }

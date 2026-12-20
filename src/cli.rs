@@ -2,9 +2,12 @@ use std::fs;
 use std::io::{self, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 
+use crate::dom::LimitHits;
 use crate::encoding;
 use crate::fetch::{self, BrowserProfile, FetchOptions};
+use crate::html::ParseLimits;
 use crate::json::JsonValue;
+use crate::markdown::DEFAULT_MAX_MD_DEPTH;
 use crate::page::{self, PageInput, PageMeta, RenderOptions, DEFAULT_MAX_BYTES};
 use crate::readability::{self, ReadabilityOptions};
 use crate::url;
@@ -57,6 +60,141 @@ pub fn parse_byte_size(raw: &str) -> Option<usize> {
     num.checked_mul(mult)
 }
 
+pub fn parse_count(raw: &str) -> Option<usize> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return None;
+    }
+    let split = s
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(s.len());
+    let num: usize = s[..split].parse().ok()?;
+    if num == 0 {
+        return None;
+    }
+    let mult: usize = match s[split..].trim().to_ascii_lowercase().as_str() {
+        "" => 1,
+        "k" => 1_000,
+        "m" => 1_000_000,
+        "g" => 1_000_000_000,
+        _ => return None,
+    };
+    num.checked_mul(mult)
+}
+
+pub fn parse_limit_flag(
+    prog: &str,
+    flag: &str,
+    inline: Option<&str>,
+    args: &[String],
+    i: &mut usize,
+    parse_limits: &mut ParseLimits,
+    max_md_depth: &mut usize,
+) -> Option<Result<(), u8>> {
+    match flag {
+        "--max-nodes" => {
+            let val = match take_val(args, i, inline, prog, "--max-nodes") {
+                Ok(v) => v,
+                Err(c) => return Some(Err(c)),
+            };
+            match parse_count(val) {
+                Some(n) => {
+                    parse_limits.max_nodes = n;
+                    Some(Ok(()))
+                }
+                None => {
+                    eprintln!("{prog}: invalid --max-nodes '{val}' (expected positive integer or k/m count, e.g. 2500000 or 5m)");
+                    Some(Err(2))
+                }
+            }
+        }
+        "--max-depth" => {
+            let val = match take_val(args, i, inline, prog, "--max-depth") {
+                Ok(v) => v,
+                Err(c) => return Some(Err(c)),
+            };
+            match parse_count(val) {
+                Some(n) => {
+                    parse_limits.max_open_depth = n;
+                    Some(Ok(()))
+                }
+                None => {
+                    eprintln!("{prog}: invalid --max-depth '{val}' (expected positive integer, e.g. 2560)");
+                    Some(Err(2))
+                }
+            }
+        }
+        "--max-attrs" => {
+            let val = match take_val(args, i, inline, prog, "--max-attrs") {
+                Ok(v) => v,
+                Err(c) => return Some(Err(c)),
+            };
+            match parse_count(val) {
+                Some(n) => {
+                    parse_limits.max_attrs_per_element = n;
+                    Some(Ok(()))
+                }
+                None => {
+                    eprintln!("{prog}: invalid --max-attrs '{val}' (expected positive integer, e.g. 1280)");
+                    Some(Err(2))
+                }
+            }
+        }
+        "--max-md-depth" => {
+            let val = match take_val(args, i, inline, prog, "--max-md-depth") {
+                Ok(v) => v,
+                Err(c) => return Some(Err(c)),
+            };
+            match parse_count(val) {
+                Some(n) => {
+                    *max_md_depth = n;
+                    Some(Ok(()))
+                }
+                None => {
+                    eprintln!("{prog}: invalid --max-md-depth '{val}' (expected positive integer, e.g. 384)");
+                    Some(Err(2))
+                }
+            }
+        }
+        _ => None,
+    }
+}
+
+pub fn warn_limit_hits(
+    prog: &str,
+    hits: LimitHits,
+    parse_limits: ParseLimits,
+    max_md_depth: usize,
+    quiet: bool,
+) {
+    if quiet || !hits.any() {
+        return;
+    }
+    if hits.max_nodes {
+        eprintln!(
+            "{prog}: warning: HTML parser hit --max-nodes limit ({}); remaining nodes were skipped. Raise it with --max-nodes <N>.",
+            parse_limits.max_nodes
+        );
+    }
+    if hits.max_open_depth {
+        eprintln!(
+            "{prog}: warning: HTML parser hit --max-depth limit ({}); deeper elements were flattened. Raise it with --max-depth <N>.",
+            parse_limits.max_open_depth
+        );
+    }
+    if hits.max_attrs_per_element {
+        eprintln!(
+            "{prog}: warning: HTML parser hit --max-attrs limit ({}); excess attributes on an element were ignored. Raise it with --max-attrs <N>.",
+            parse_limits.max_attrs_per_element
+        );
+    }
+    if hits.max_md_depth {
+        eprintln!(
+            "{prog}: warning: Markdown converter hit --max-md-depth limit ({max_md_depth}); deeply nested subtrees were flattened to text. Raise it with --max-md-depth <N>."
+        );
+    }
+}
+
 pub fn prog_name<'a>(raw_args: &'a [String], fallback: &'a str) -> &'a str {
     Path::new(raw_args.first().map(|s| s.as_str()).unwrap_or(fallback))
         .file_name()
@@ -92,7 +230,7 @@ pub fn suggest_flag(raw: &str) -> Option<&'static str> {
     let f = raw.split('=').next().unwrap_or(raw);
     match f {
         "-O" | "--out" | "--outfile" => Some("-o / --output"),
-        "--base-url" | "--baseurl" | "--url" => Some("--base"),
+        "--baseurl" | "--url" => Some("--base-url-for-links"),
         "--frontmatter" | "--yaml" => Some("--front-matter"),
         "--maxbytes" | "--limit" | "--max-size" => Some("--max-bytes"),
         "--no-chrome" | "--keep-chrome" => Some("--no-chrome-strip"),
@@ -315,6 +453,54 @@ pub fn parse_fetch_flag(
                 }
             }
         }
+        "--max-fetch-bytes" => {
+            let val = match take_val(args, i, inline, prog, "--max-fetch-bytes") {
+                Ok(v) => v,
+                Err(c) => return Some(Err(c)),
+            };
+            match parse_byte_size(val) {
+                Some(n) if n > 0 => {
+                    opts.limit = n;
+                    Some(Ok(()))
+                }
+                _ => {
+                    eprintln!("{prog}: invalid --max-fetch-bytes '{val}' (expected positive size like 80m, 128MiB)");
+                    Some(Err(2))
+                }
+            }
+        }
+        "--max-header-bytes" => {
+            let val = match take_val(args, i, inline, prog, "--max-header-bytes") {
+                Ok(v) => v,
+                Err(c) => return Some(Err(c)),
+            };
+            match parse_byte_size(val) {
+                Some(n) if n > 0 => {
+                    opts.max_header_bytes = n;
+                    Some(Ok(()))
+                }
+                _ => {
+                    eprintln!("{prog}: invalid --max-header-bytes '{val}' (expected positive size like 640k, 2m)");
+                    Some(Err(2))
+                }
+            }
+        }
+        "--max-decompressed-bytes" => {
+            let val = match take_val(args, i, inline, prog, "--max-decompressed-bytes") {
+                Ok(v) => v,
+                Err(c) => return Some(Err(c)),
+            };
+            match parse_byte_size(val) {
+                Some(n) if n > 0 => {
+                    opts.max_decompressed_bytes = n;
+                    Some(Ok(()))
+                }
+                _ => {
+                    eprintln!("{prog}: invalid --max-decompressed-bytes '{val}' (expected positive size like 160m, 512m)");
+                    Some(Err(2))
+                }
+            }
+        }
         _ => None,
     }
 }
@@ -366,6 +552,8 @@ pub fn run_md(prog: &str, args: &[String], print_usage: fn(), fetcher: UrlFetche
     let mut fetched_at: Option<String> = None;
     let mut archive_url = String::new();
     let mut output_path: Option<String> = None;
+    let mut parse_limits = ParseLimits::default();
+    let mut max_md_depth = DEFAULT_MAX_MD_DEPTH;
     let mut fetch_opts = FetchOptions::default();
     let mut ca_files: Vec<PathBuf> = Vec::new();
     let mut inputs: Vec<String> = Vec::new();
@@ -392,15 +580,24 @@ pub fn run_md(prog: &str, args: &[String], print_usage: fn(), fetcher: UrlFetche
             i += 1;
             continue;
         }
+        if let Some(res) = parse_limit_flag(prog, flag, inline, args, &mut i, &mut parse_limits, &mut max_md_depth) {
+            if let Err(c) = res {
+                return c;
+            }
+            i += 1;
+            continue;
+        }
         match flag {
             "-h" | "--help" => {
                 print_usage();
                 return 0;
             }
-            "-b" | "--base" => match take_val(args, &mut i, inline, prog, "--base") {
-                Ok(v) => base_url = v.to_string(),
-                Err(c) => return c,
-            },
+            "--base-url-for-links" | "--base-url" | "--base" | "-b" => {
+                match take_val(args, &mut i, inline, prog, "--base-url-for-links") {
+                    Ok(v) => base_url = v.to_string(),
+                    Err(c) => return c,
+                }
+            }
             "-o" | "--output" => match take_val(args, &mut i, inline, prog, "--output") {
                 Ok(v) => output_path = Some(v.to_string()),
                 Err(c) => return c,
@@ -569,8 +766,11 @@ pub fn run_md(prog: &str, args: &[String], print_usage: fn(), fetcher: UrlFetche
             fetched_at: fetched_at.unwrap_or_else(fetch::utc_now_rfc3339),
             max_bytes: max_bytes.unwrap_or(DEFAULT_MAX_BYTES),
             use_readability,
+            parse_limits,
+            max_md_depth,
         };
         let (md, meta) = page::render(&p, &opts);
+        warn_limit_hits(prog, meta.limits_hit, parse_limits, max_md_depth, quiet);
         if emit_json {
             let obj = JsonValue::Object(vec![
                 ("markdown".to_string(), JsonValue::String(md)),
@@ -582,13 +782,16 @@ pub fn run_md(prog: &str, args: &[String], print_usage: fn(), fetcher: UrlFetche
         }
     } else {
         let html_str = encoding::decode_cow(&fetched.body, eff_ct, true);
-        let md = crate::html_to_markdown(
+        let (md, hits) = crate::html_to_markdown_with_limits(
             &html_str,
             eff_base,
             use_readability,
             strip_chrome,
             add_title,
+            parse_limits,
+            max_md_depth,
         );
+        warn_limit_hits(prog, hits, parse_limits, max_md_depth, quiet);
         if let Some(limit) = max_bytes {
             crate::markdown::bound(&md, limit).0
         } else {
@@ -607,6 +810,8 @@ pub fn run_readable(prog: &str, args: &[String], print_usage: fn(), fetcher: Url
     let mut check_readerable = false;
     let mut quiet = false;
     let mut output_path: Option<String> = None;
+    let mut parse_limits = ParseLimits::default();
+    let mut max_md_depth = DEFAULT_MAX_MD_DEPTH;
     let mut fetch_opts = FetchOptions::default();
     let mut ca_files: Vec<PathBuf> = Vec::new();
     let mut inputs: Vec<String> = Vec::new();
@@ -634,15 +839,24 @@ pub fn run_readable(prog: &str, args: &[String], print_usage: fn(), fetcher: Url
             i += 1;
             continue;
         }
+        if let Some(res) = parse_limit_flag(&prefix, flag, inline, args, &mut i, &mut parse_limits, &mut max_md_depth) {
+            if let Err(c) = res {
+                return c;
+            }
+            i += 1;
+            continue;
+        }
         match flag {
             "-h" | "--help" => {
                 print_usage();
                 return 0;
             }
-            "-b" | "--base" => match take_val(args, &mut i, inline, &prefix, "--base") {
-                Ok(v) => base_url = v.to_string(),
-                Err(c) => return c,
-            },
+            "--base-url-for-links" | "--base-url" | "--base" | "-b" => {
+                match take_val(args, &mut i, inline, &prefix, "--base-url-for-links") {
+                    Ok(v) => base_url = v.to_string(),
+                    Err(c) => return c,
+                }
+            }
             "-o" | "--output" => match take_val(args, &mut i, inline, &prefix, "--output") {
                 Ok(v) => output_path = Some(v.to_string()),
                 Err(c) => return c,
@@ -737,9 +951,12 @@ pub fn run_readable(prog: &str, args: &[String], print_usage: fn(), fetcher: Url
         char_threshold: 500,
         keep_low_confidence,
         check_readerable,
+        parse_limits,
     };
 
-    let Some(article) = readability::extract(&html_str, &opts) else {
+    let (article_opt, hits) = readability::extract_with_report(&html_str, &opts);
+    warn_limit_hits(&prefix, hits, parse_limits, max_md_depth, quiet);
+    let Some(article) = article_opt else {
         if !quiet {
             eprintln!(
                 "{prefix}: could not extract readable content (try '--low-confidence keep' or '{prog} --full' to convert the full document)"

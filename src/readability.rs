@@ -2,9 +2,9 @@
 //! optimized for O(N) single-pass scoring with zero per-node String allocations.
 
 use crate::dom::{
-    ascii_contains_ignore_case, collapse_whitespace, count_text_stats, count_text_stats_and_local,
-    escape_html_attr, escape_html_text, style_has_decl, Atom, Document, NodeId, NodeKind,
-    SmallStack, NO_ATTR,
+    ascii_contains_ignore_case, collapse_whitespace, count_text_len_only, count_text_stats,
+    count_text_stats_and_local, escape_html_attr, escape_html_text, style_has_decl, Atom,
+    Document, NodeId, NodeKind, SmallStack, NO_ATTR,
 };
 use crate::html;
 use crate::json::{self, JsonValue};
@@ -22,6 +22,7 @@ pub struct ReadabilityOptions {
     pub char_threshold: usize,
     pub keep_low_confidence: bool,
     pub check_readerable: bool,
+    pub parse_limits: html::ParseLimits,
 }
 
 impl Default for ReadabilityOptions {
@@ -32,6 +33,7 @@ impl Default for ReadabilityOptions {
             char_threshold: 500,
             keep_low_confidence: true,
             check_readerable: false,
+            parse_limits: html::ParseLimits::default(),
         }
     }
 }
@@ -113,19 +115,6 @@ struct Metadata {
     published_time: Option<String>,
 }
 
-const DIV_TO_P_BLOCK_ATOMS: &[Atom] = &[
-    Atom::BLOCKQUOTE,
-    Atom::DL,
-    Atom::DIV,
-    Atom::IMG,
-    Atom::OL,
-    Atom::P,
-    Atom::PRE,
-    Atom::TABLE,
-    Atom::UL,
-    Atom::SELECT,
-];
-
 const MEDIA_ATOMS: &[Atom] = &[
     Atom::IMG,
     Atom::PICTURE,
@@ -199,13 +188,32 @@ fn bytes_is_unlikely(b: &[u8]) -> bool {
 
 #[inline]
 fn bytes_is_ok_maybe(b: &[u8]) -> bool {
-    bytes_any_prefix!(b,
-        b'a' => [b"and", b"article"],
-        b'b' => [b"body"],
-        b'c' => [b"column", b"content"],
-        b'm' => [b"main"],
-        b's' => [b"shadow"],
-    )
+    let mut i = 0;
+    while i < b.len() {
+        let rem = &b[i..];
+        let matched = match b[i] {
+            b'a' => {
+                rem.starts_with(b"article")
+                    || (rem.starts_with(b"and")
+                        && (i == 0 || !b[i - 1].is_ascii_alphanumeric())
+                        && (i + 3 == b.len() || !b[i + 3].is_ascii_alphanumeric()))
+            }
+            b'b' => {
+                rem.starts_with(b"body")
+                    && !(i >= 8 && b[..i].ends_with(b"comment-"))
+                    && !(i >= 8 && b[..i].ends_with(b"comment_"))
+            }
+            b'c' => rem.starts_with(b"column") || rem.starts_with(b"content"),
+            b'm' => rem.starts_with(b"main"),
+            b's' => rem.starts_with(b"shadow"),
+            _ => false,
+        };
+        if matched {
+            return true;
+        }
+        i += 1;
+    }
+    false
 }
 
 #[inline]
@@ -371,7 +379,8 @@ fn grab_attrs_drop(doc: &Document, first_attr: u32, check_unlikely: bool) -> boo
         }
         cur = entry.next;
     }
-    check_unlikely && class_id_is_unlikely(cls, id_attr)
+    check_unlikely
+        && (standardize::is_clutter_exact_id(id_attr) || class_id_is_unlikely(cls, id_attr))
 }
 
 fn is_video_embed_src(src: &str) -> bool {
@@ -442,16 +451,7 @@ pub fn extract_article_doc_owned(
         return None;
     }
 
-    let mut base_url = opts.base_url.clone();
-    if first_doc.has_base
-        && let Some(base_el) = first_doc.find_first_atom(first_doc.root, Atom::BASE)
-        && let Some(href) = first_doc.attr_atom(base_el, Atom::HREF)
-    {
-        let trimmed = href.trim();
-        if !trimmed.is_empty() {
-            base_url = url::resolve(&base_url, trimmed);
-        }
-    }
+    let base_url = crate::clean::resolve_base_url(&first_doc, &opts.base_url);
 
     let meta = extract_metadata(&first_doc);
     let (doc, article_root, text_len) =
@@ -469,16 +469,7 @@ pub fn extract_article_doc(
         return None;
     }
 
-    let mut base_url = opts.base_url.clone();
-    if base_doc.has_base
-        && let Some(base_el) = base_doc.find_first_atom(base_doc.root, Atom::BASE)
-        && let Some(href) = base_doc.attr_atom(base_el, Atom::HREF)
-    {
-        let trimmed = href.trim();
-        if !trimmed.is_empty() {
-            base_url = url::resolve(&base_url, trimmed);
-        }
-    }
+    let base_url = crate::clean::resolve_base_url(base_doc, &opts.base_url);
 
     let meta = extract_metadata(base_doc);
     let (doc, article_root, text_len) = run_passes(base_doc, None, &meta, &base_url, opts)?;
@@ -487,25 +478,29 @@ pub fn extract_article_doc(
 
 /// Extract main readable article from HTML.
 pub fn extract(html_str: &str, opts: &ReadabilityOptions) -> Option<Article> {
-    let base_doc = html::parse(html_str);
+    extract_with_report(html_str, opts).0
+}
+
+/// Extract main readable article from HTML, also reporting any parser `LimitHits`.
+pub fn extract_with_report(
+    html_str: &str,
+    opts: &ReadabilityOptions,
+) -> (Option<Article>, crate::dom::LimitHits) {
+    let base_doc = html::parse_with_limits(html_str, opts.parse_limits);
+    let mut hits = base_doc.limits_hit;
     if opts.check_readerable && !is_probably_readerable(&base_doc) {
-        return None;
+        return (None, hits);
     }
 
-    let mut base_url = opts.base_url.clone();
-    if base_doc.has_base
-        && let Some(base_el) = base_doc.find_first_atom(base_doc.root, Atom::BASE)
-        && let Some(href) = base_doc.attr_atom(base_el, Atom::HREF)
-    {
-        let trimmed = href.trim();
-        if !trimmed.is_empty() {
-            base_url = url::resolve(&base_url, trimmed);
-        }
-    }
+    let base_url = crate::clean::resolve_base_url(&base_doc, &opts.base_url);
 
     let meta = extract_metadata(&base_doc);
-    let (doc, article_root, _) =
-        run_passes_owned(base_doc, html_str, &meta, &base_url, opts)?;
+    let Some((doc, article_root, _)) =
+        run_passes_owned(base_doc, html_str, &meta, &base_url, opts)
+    else {
+        return (None, hits);
+    };
+    hits.merge(doc.limits_hit);
 
     let html_content = doc.serialize_node(article_root);
     let text_content = doc.normalized_text(article_root);
@@ -515,18 +510,21 @@ pub fn extract(html_str: &str, opts: &ReadabilityOptions) -> Option<Article> {
             .filter(|s| !s.is_empty())
     });
 
-    Some(Article {
-        title: meta.title,
-        byline: meta.byline,
-        excerpt,
-        site_name: meta.site_name,
-        lang: meta.lang,
-        dir: meta.dir,
-        published_time: meta.published_time,
-        html_content,
-        length: text_content.chars().count(),
-        text_content,
-    })
+    (
+        Some(Article {
+            title: meta.title,
+            byline: meta.byline,
+            excerpt,
+            site_name: meta.site_name,
+            lang: meta.lang,
+            dir: meta.dir,
+            published_time: meta.published_time,
+            html_content,
+            length: text_content.chars().count(),
+            text_content,
+        }),
+        hits,
+    )
 }
 
 fn run_passes_owned(
@@ -551,7 +549,8 @@ fn run_passes_owned(
         let mut doc = if let Some(d) = owned.take() {
             d
         } else {
-            let base = fallback_base.get_or_insert_with(|| html::parse(html_str));
+            let base = fallback_base
+                .get_or_insert_with(|| html::parse_with_limits(html_str, opts.parse_limits));
             if idx + 1 == flag_passes.len() {
                 fallback_base.take().unwrap()
             } else {
@@ -559,9 +558,11 @@ fn run_passes_owned(
             }
         };
         standardize::standardize_pre_clean(&mut doc);
-        prep_document(&mut doc);
+        if doc.has_br {
+            prep_document(&mut doc);
+        }
         if let Some(article_root) = grab_article(&mut doc, flags) {
-            prep_article(
+            let text_len = prep_article(
                 &mut doc,
                 article_root,
                 meta,
@@ -569,7 +570,6 @@ fn run_passes_owned(
                 base_url,
                 opts.keep_classes,
             );
-            let text_len = doc.normalized_text_len(article_root);
             if text_len >= opts.char_threshold {
                 best = Some((text_len, doc, article_root));
                 break;
@@ -606,9 +606,11 @@ fn run_passes(
     for &flags in &flag_passes {
         let mut doc = owned_first.take().unwrap_or_else(|| base_doc.clone());
         standardize::standardize_pre_clean(&mut doc);
-        prep_document(&mut doc);
+        if doc.has_br {
+            prep_document(&mut doc);
+        }
         if let Some(article_root) = grab_article(&mut doc, flags) {
-            prep_article(
+            let text_len = prep_article(
                 &mut doc,
                 article_root,
                 meta,
@@ -616,7 +618,6 @@ fn run_passes(
                 base_url,
                 opts.keep_classes,
             );
-            let text_len = doc.normalized_text_len(article_root);
             if text_len >= opts.char_threshold {
                 best = Some((text_len, doc, article_root));
                 break;
@@ -1135,130 +1136,319 @@ fn init_node_score(doc: &Document, id: NodeId, flags: u8) -> f64 {
     base + class_weight(doc, id, flags)
 }
 
+/// Single-pass fused Readability scorer: prunes scripts/invisible/unlikely/empty nodes,
+/// promotes leaf `<div>`s to `<p>`, scores paragraphs into ancestors, and scales every
+/// candidate by `(1 - link_density)` on post-order exit — all in ONE O(N) DOM traversal.
 fn grab_article(doc: &mut Document, flags: u8) -> Option<NodeId> {
-    let body = doc.find_first_atom(doc.root, Atom::BODY).unwrap_or(doc.root);
-    let strip_unlikely = (flags & FLAG_STRIP_UNLIKELYS) != 0;
-
-    let mut elements_to_score: Vec<NodeId> = Vec::with_capacity(64);
-    let mut cur = doc.nodes[body].first_child();
-
-    while let Some(node) = cur {
-        if !doc.is_live(node) {
-            cur = doc.next_after_subtree(node, body);
-            continue;
-        }
-        let NodeKind::Element(e) = doc.nodes[node].kind else {
-            cur = doc.next_after_subtree(node, body);
-            continue;
-        };
-        let tag = e.tag;
-
-        let is_body_or_a_or_html = matches!(tag, Atom::BODY | Atom::A | Atom::HTML);
-        let is_empty_check_tag = matches!(
-            tag,
-            Atom::DIV
-                | Atom::SECTION
-                | Atom::HEADER
-                | Atom::H1
-                | Atom::H2
-                | Atom::H3
-                | Atom::H4
-                | Atom::H5
-                | Atom::H6
-        );
-        let is_score_tag = matches!(
-            tag,
-            Atom::SECTION
-                | Atom::H2
-                | Atom::H3
-                | Atom::H4
-                | Atom::H5
-                | Atom::H6
-                | Atom::P
-                | Atom::TD
-                | Atom::PRE
-        );
-        let is_div = tag == Atom::DIV;
-
-        let drop_node = (e.first_attr != NO_ATTR
-            && grab_attrs_drop(doc, e.first_attr, strip_unlikely && !is_body_or_a_or_html))
-            || (is_empty_check_tag
-                && !doc.has_non_whitespace_text(node)
-                && !doc.has_descendant_atom(node, MEDIA_ATOMS));
-
-        if drop_node {
-            let next = doc.next_after_subtree(node, body);
-            doc.decompose(node);
-            cur = next;
-            continue;
-        }
-
-        if is_score_tag {
-            elements_to_score.push(node);
-        } else if is_div && !doc.has_descendant_atom(node, DIV_TO_P_BLOCK_ATOMS) {
-            doc.rename_atom(node, Atom::P);
-            elements_to_score.push(node);
-        }
-
-        cur = doc.next_in_subtree(node, body, true);
+    struct GrabFrame {
+        node: NodeId,
+        enter_total: usize,
+        enter_commas: usize,
+        enter_link: f64,
+        enter_started: bool,
+        entered_inside_a: bool,
+        is_empty_check_tag: bool,
+        is_score_tag: bool,
+        is_div: bool,
+        has_media: bool,
+        has_block_desc: bool,
+        a_pushed: bool,
+        prev_a_weight: f64,
     }
+
+    let body = doc.find_html_body().unwrap_or(doc.root);
+    let strip_unlikely = (flags & FLAG_STRIP_UNLIKELYS) != 0;
 
     let n_nodes = doc.nodes.len();
     let mut scores = vec![f64::NAN; n_nodes];
-    let mut candidates: Vec<NodeId> = Vec::with_capacity(16);
-
-    for el in elements_to_score {
-        if !doc.is_live(el) || doc.nodes[el].parent().is_none() {
-            continue;
-        }
-        let (text_len, commas) = doc.normalized_text_stats(el);
-        if text_len < 25 {
-            continue;
-        }
-
-        let content_score = 1.0 + commas as f64 + ((text_len / 100).min(3)) as f64;
-
-        let mut ancestor = doc.nodes[el].parent();
-        let mut level = 0usize;
-        while let Some(anc) = ancestor {
-            if level >= 5 || !doc.is_element(anc) {
-                break;
-            }
-            if scores[anc].is_nan() {
-                scores[anc] = init_node_score(doc, anc, flags);
-                candidates.push(anc);
-            }
-            let divider = match level {
-                0 => 1.0,
-                1 => 2.0,
-                _ => (level * 3) as f64,
-            };
-            scores[anc] += content_score / divider;
-            ancestor = doc.nodes[anc].parent();
-            level += 1;
-        }
-    }
-
     let mut top_candidate: Option<NodeId> = None;
     let mut top_score = f64::NEG_INFINITY;
+    let mut ld_fallback: Vec<NodeId> = Vec::new();
+    let mut stack: Vec<GrabFrame> = Vec::with_capacity(32);
 
-    let lds = doc.batch_link_density(&candidates);
-    for (&cand, ld) in candidates.iter().zip(lds) {
-        if !doc.is_live(cand) {
+    let mut total_chars = 0usize;
+    let mut commas = 0usize;
+    let mut link_chars = 0.0f64;
+    let mut in_ws = false;
+    let mut started = false;
+    let mut a_weight = 0.0f64;
+
+    let mut cur = doc.nodes[body].first_child();
+    while let Some(node) = cur {
+        let mut descended = false;
+        let mut p_next_sib = doc.nodes[node].next_sibling();
+        let mut p_parent = doc.nodes[node].parent();
+
+        if doc.is_live(node) {
+            match doc.nodes[node].kind {
+                NodeKind::Text(span) => {
+                    let s = doc.span_str(span);
+                    if a_weight > 0.0 {
+                        let local = count_text_stats_and_local(
+                            s,
+                            &mut total_chars,
+                            &mut commas,
+                            &mut in_ws,
+                            &mut started,
+                        );
+                        link_chars += local as f64 * a_weight;
+                    } else {
+                        count_text_stats(
+                            s,
+                            &mut total_chars,
+                            &mut commas,
+                            &mut in_ws,
+                            &mut started,
+                        );
+                    }
+                }
+                NodeKind::Comment(_) | NodeKind::Document => {}
+                NodeKind::Element(e) => {
+                    let mut tag = e.tag;
+                    if matches!(tag, Atom::SCRIPT | Atom::STYLE | Atom::NOSCRIPT) {
+                        doc.decompose(node);
+                    } else {
+                        if tag == Atom::FONT {
+                            doc.rename_atom(node, Atom::SPAN);
+                            tag = Atom::SPAN;
+                        }
+
+                        if let Some(par) = stack.last_mut() {
+                            if matches!(
+                                tag,
+                                Atom::IMG
+                                    | Atom::PICTURE
+                                    | Atom::VIDEO
+                                    | Atom::AUDIO
+                                    | Atom::PRE
+                            ) {
+                                par.has_media = true;
+                            }
+                            if matches!(
+                                tag,
+                                Atom::BLOCKQUOTE
+                                    | Atom::DL
+                                    | Atom::DIV
+                                    | Atom::IMG
+                                    | Atom::OL
+                                    | Atom::P
+                                    | Atom::PRE
+                                    | Atom::TABLE
+                                    | Atom::UL
+                                    | Atom::SELECT
+                            ) {
+                                par.has_block_desc = true;
+                            }
+                        }
+
+                        let is_body_or_a_or_html = matches!(tag, Atom::BODY | Atom::A | Atom::HTML);
+                        if e.first_attr != NO_ATTR
+                            && grab_attrs_drop(
+                                doc,
+                                e.first_attr,
+                                strip_unlikely && !is_body_or_a_or_html,
+                            )
+                        {
+                            doc.decompose(node);
+                        } else {
+                            let is_empty_check_tag = matches!(
+                                tag,
+                                Atom::DIV
+                                    | Atom::SECTION
+                                    | Atom::HEADER
+                                    | Atom::H1
+                                    | Atom::H2
+                                    | Atom::H3
+                                    | Atom::H4
+                                    | Atom::H5
+                                    | Atom::H6
+                            );
+                            let is_score_tag = matches!(
+                                tag,
+                                Atom::SECTION
+                                    | Atom::H2
+                                    | Atom::H3
+                                    | Atom::H4
+                                    | Atom::H5
+                                    | Atom::H6
+                                    | Atom::P
+                                    | Atom::TD
+                                    | Atom::PRE
+                            );
+                            let is_div = tag == Atom::DIV;
+
+                            if let Some(ch) = doc.nodes[node].first_child() {
+                                let (a_pushed, prev_a_weight) = if tag == Atom::A {
+                                    let href =
+                                        doc.attr_atom(node, Atom::HREF).unwrap_or("").trim();
+                                    let coeff = if href.is_empty() || href.starts_with('#') {
+                                        0.3
+                                    } else {
+                                        1.0
+                                    };
+                                    let prev = a_weight;
+                                    a_weight = a_weight.max(coeff);
+                                    (true, prev)
+                                } else {
+                                    (false, a_weight)
+                                };
+                                stack.push(GrabFrame {
+                                    node,
+                                    enter_total: total_chars,
+                                    enter_commas: commas,
+                                    enter_link: link_chars,
+                                    enter_started: started,
+                                    entered_inside_a: prev_a_weight > 0.0,
+                                    is_empty_check_tag,
+                                    is_score_tag,
+                                    is_div,
+                                    has_media: false,
+                                    has_block_desc: false,
+                                    a_pushed,
+                                    prev_a_weight,
+                                });
+                                cur = Some(ch);
+                                descended = true;
+                            } else if is_empty_check_tag {
+                                doc.decompose(node);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if descended {
             continue;
         }
-        let scaled = scores[cand] * (1.0 - ld);
-        scores[cand] = scaled;
+
+        let mut next = None;
+        let mut p = node;
+        while p != body {
+            if let Some(sib) = p_next_sib {
+                next = Some(sib);
+                break;
+            }
+            let Some(par) = p_parent else {
+                break;
+            };
+            p_next_sib = doc.nodes[par].next_sibling();
+            p_parent = doc.nodes[par].parent();
+
+            if let Some(frame) = stack.pop_if(|f| f.node == par) {
+                if frame.a_pushed {
+                    a_weight = frame.prev_a_weight;
+                }
+                if let Some(gp) = stack.last_mut() {
+                    gp.has_media |= frame.has_media;
+                    gp.has_block_desc |= frame.has_block_desc;
+                }
+                let delta = total_chars - frame.enter_total;
+                let c_total = if frame.enter_started && delta > 0 {
+                    delta - 1
+                } else {
+                    delta
+                };
+                let c_commas = commas - frame.enter_commas;
+
+                if frame.is_empty_check_tag && c_total == 0 && !frame.has_media {
+                    doc.decompose(par);
+                } else {
+                    let mut score_this = frame.is_score_tag;
+                    if frame.is_div && !frame.has_block_desc {
+                        doc.rename_atom(par, Atom::P);
+                        score_this = true;
+                    }
+                    if score_this && c_total >= 25 {
+                        let content_score =
+                            1.0 + c_commas as f64 + ((c_total / 100).min(3)) as f64;
+                        let mut ancestor = p_parent;
+                        let mut level = 0usize;
+                        while let Some(anc) = ancestor {
+                            if level >= 5 || !doc.is_element(anc) {
+                                break;
+                            }
+                            if scores[anc].is_nan() {
+                                scores[anc] = init_node_score(doc, anc, flags);
+                            }
+                            let divider = match level {
+                                0 => 1.0,
+                                1 => 2.0,
+                                _ => (level * 3) as f64,
+                            };
+                            scores[anc] += content_score / divider;
+                            ancestor = doc.nodes[anc].parent();
+                            level += 1;
+                        }
+                    }
+
+                    if !scores[par].is_nan() {
+                        if frame.entered_inside_a {
+                            ld_fallback.push(par);
+                        } else {
+                            let c_link = link_chars - frame.enter_link;
+                            let ld = if c_total == 0 {
+                                0.0
+                            } else {
+                                (c_link / c_total as f64).min(1.0)
+                            };
+                            let scaled = scores[par] * (1.0 - ld);
+                            scores[par] = scaled;
+                            if scaled > top_score {
+                                top_score = scaled;
+                                top_candidate = Some(par);
+                            }
+                        }
+                    }
+                }
+            }
+            p = par;
+        }
+        cur = next;
+    }
+
+    if !scores[body].is_nan() {
+        let ld = if total_chars == 0 {
+            0.0
+        } else {
+            (link_chars / total_chars as f64).min(1.0)
+        };
+        let scaled = scores[body] * (1.0 - ld);
+        scores[body] = scaled;
         if scaled > top_score {
             top_score = scaled;
-            top_candidate = Some(cand);
+            top_candidate = Some(body);
+        }
+    }
+    if let Some(html_id) = doc.nodes[body].parent()
+        && html_id < n_nodes
+        && !scores[html_id].is_nan()
+        && scores[html_id] > top_score
+    {
+        let ld = doc.link_density(html_id);
+        let scaled = scores[html_id] * (1.0 - ld);
+        scores[html_id] = scaled;
+        if scaled > top_score {
+            top_score = scaled;
+            top_candidate = Some(html_id);
+        }
+    }
+    for cand in ld_fallback {
+        if doc.is_live(cand) && !scores[cand].is_nan() {
+            let ld = doc.link_density(cand);
+            let scaled = scores[cand] * (1.0 - ld);
+            scores[cand] = scaled;
+            if scaled > top_score {
+                top_score = scaled;
+                top_candidate = Some(cand);
+            }
         }
     }
 
     let mut top = match top_candidate {
-        Some(c) if doc.tag(c) != Some("html") => c,
+        Some(c) if doc.tag_atom(c) != Some(Atom::HTML) => c,
         _ => {
-            if !doc.has_non_whitespace_text(body) {
+            if total_chars == 0 {
                 return None;
             }
             body
@@ -1268,7 +1458,7 @@ fn grab_article(doc: &mut Document, flags: u8) -> Option<NodeId> {
     if top != body {
         let mut parent_opt = doc.nodes[top].parent();
         while let Some(par) = parent_opt {
-            if par == body || doc.tag(par) == Some("html") || !doc.is_element(par) {
+            if par == body || doc.tag_atom(par) == Some(Atom::HTML) || !doc.is_element(par) {
                 break;
             }
             if !scores[par].is_nan() && scores[par] > top_score * 0.75 {
@@ -1277,6 +1467,37 @@ fn grab_article(doc: &mut Document, flags: u8) -> Option<NodeId> {
                 break;
             }
             parent_opt = doc.nodes[par].parent();
+        }
+        let mut anc_opt = doc.nodes[top].parent();
+        let mut hops = 0usize;
+        while let Some(anc) = anc_opt {
+            hops += 1;
+            if hops > 4
+                || anc == body
+                || doc.tag_atom(anc) == Some(Atom::HTML)
+                || !doc.is_element(anc)
+            {
+                break;
+            }
+            if !scores[anc].is_nan() && scores[anc] > 0.0 {
+                let mut strong_children = 0usize;
+                let mut ch = doc.nodes[anc].first_child();
+                while let Some(c) = ch {
+                    if doc.is_live(c)
+                        && !scores[c].is_nan()
+                        && scores[c] >= (top_score * 0.25).max(15.0)
+                    {
+                        strong_children += 1;
+                    }
+                    ch = doc.nodes[c].next_sibling();
+                }
+                if strong_children >= 2 && doc.link_density(anc) < 0.25 {
+                    top = anc;
+                    top_score = scores[anc].max(top_score);
+                    break;
+                }
+            }
+            anc_opt = doc.nodes[anc].parent();
         }
     }
 
@@ -1358,11 +1579,12 @@ fn prep_article(
     flags: u8,
     base_url: &str,
     keep_classes: bool,
-) {
+) -> usize {
     let mut cond_tables = Vec::new();
     let mut cond_uls = Vec::new();
     let mut cond_divs = Vec::new();
     let do_cond = (flags & FLAG_CLEAN_CONDITIONALLY) != 0;
+    let mut article_text_len: Option<usize> = None;
 
     let mut cur = doc.nodes[article].first_child();
     while let Some(id) = cur {
@@ -1379,12 +1601,18 @@ fn prep_article(
                 | Atom::EMBED
                 | Atom::FOOTER
                 | Atom::LINK
-                | Atom::ASIDE
                 | Atom::INPUT
                 | Atom::TEXTAREA
                 | Atom::SELECT
                 | Atom::BUTTON
-                | Atom::NAV => true,
+                | Atom::NAV
+                | Atom::AUDIO
+                | Atom::VIDEO => true,
+                Atom::ASIDE => {
+                    let total = *article_text_len.get_or_insert_with(|| doc.normalized_text_len(article));
+                    let sub = doc.normalized_text_len(id);
+                    !(sub >= 150 && sub * 2 >= total && doc.link_density(id) < 0.4)
+                }
                 Atom::IFRAME => !is_video_embed_src(doc.attr_atom(id, Atom::SRC).unwrap_or("")),
                 Atom::H1 | Atom::H2 if !meta.title.is_empty() => {
                     let h_text = doc.normalized_text(id);
@@ -1432,119 +1660,164 @@ fn prep_article(
     }
 
     let resolve_urls = !base_url.is_empty();
+    let mut text_len = 0usize;
+    let mut in_ws = false;
+    let mut started = false;
     let mut cur = doc.nodes[article].first_child();
     while let Some(id) = cur {
         if !doc.is_live(id) {
             cur = doc.next_after_subtree(id, article);
             continue;
         }
-        if let NodeKind::Element(e) = doc.nodes[id].kind {
-            let drop_node = match e.tag {
-                Atom::P => {
-                    !doc.has_non_whitespace_text(id) && !doc.has_descendant_atom(id, MEDIA_ATOMS)
-                }
-                Atom::H1 | Atom::H2 | Atom::H3 | Atom::H4 | Atom::H5 | Atom::H6 => {
-                    e.first_attr != NO_ATTR && class_weight(doc, id, flags) < 0.0
-                }
-                _ => false,
-            };
-            if drop_node {
-                let next = doc.next_after_subtree(id, article);
-                doc.decompose(id);
-                cur = next;
-                continue;
+        match doc.nodes[id].kind {
+            NodeKind::Text(span) => {
+                count_text_len_only(doc.span_str(span), &mut text_len, &mut in_ws, &mut started);
+                cur = doc.next_after_subtree(id, article);
             }
+            NodeKind::Element(e) => {
+                let drop_node = match e.tag {
+                    Atom::P => {
+                        !doc.has_non_whitespace_text(id) && !doc.has_descendant_atom(id, MEDIA_ATOMS)
+                    }
+                    Atom::H1 | Atom::H2 | Atom::H3 | Atom::H4 | Atom::H5 | Atom::H6 => {
+                        e.first_attr != NO_ATTR && class_weight(doc, id, flags) < 0.0
+                    }
+                    _ => false,
+                };
+                if drop_node {
+                    let next = doc.next_after_subtree(id, article);
+                    doc.decompose(id);
+                    cur = next;
+                    continue;
+                }
 
-            if e.first_attr != NO_ATTR {
-                let mut new_first = NO_ATTR;
-                let mut new_last = NO_ATTR;
-                let mut acur = e.first_attr;
-                let mut resolved_href = false;
-                let mut resolved_src = false;
-                while acur != NO_ATTR {
-                    let entry = doc.attrs[acur as usize];
-                    let next_a = entry.next;
-                    let key = entry.key;
-                    let keep = matches!(
-                        key,
-                        Atom::HREF
-                            | Atom::SRC
-                            | Atom::SRCSET
-                            | Atom::DATA_SRC
-                            | Atom::DATA_ORIGINAL
-                            | Atom::DATA_LAZY_SRC
-                            | Atom::DATA_LANGUAGE
-                            | Atom::DATA_LANG
-                            | Atom::DATA_CODE_LANG
-                            | Atom::DATA_CALLOUT
-                            | Atom::DATA_WARKDOWN_MATH
-                            | Atom::DATA_WARKDOWN_LANG
-                            | Atom::DATA_WARKDOWN_CALLOUT
-                            | Atom::ALT
-                            | Atom::TITLE
-                            | Atom::COLSPAN
-                            | Atom::ROWSPAN
-                            | Atom::START
-                            | Atom::WIDTH
-                            | Atom::HEIGHT
-                    ) || (keep_classes && key == Atom::CLASS);
-                    if keep {
-                        if resolve_urls {
-                            if key == Atom::HREF && !resolved_href {
-                                resolved_href = true;
-                                let t = doc.span_str(entry.val).trim();
-                                if !t.is_empty()
-                                    && !t.starts_with('#')
-                                    && !url::has_unsafe_scheme(t)
-                                    && (!url::is_http_url(t) || t.contains("/."))
-                                {
-                                    doc.resolve_attr_entry_url(acur, base_url);
-                                }
-                            } else if key == Atom::SRC && !resolved_src {
-                                resolved_src = true;
-                                let t = doc.span_str(entry.val).trim();
-                                if !t.is_empty()
-                                    && !url::is_data_url(t)
-                                    && (!url::is_http_url(t) || t.contains("/."))
-                                {
-                                    doc.resolve_attr_entry_url(acur, base_url);
+                if e.first_attr != NO_ATTR {
+                    let mut new_first = NO_ATTR;
+                    let mut new_last = NO_ATTR;
+                    let mut acur = e.first_attr;
+                    let mut resolved_href = false;
+                    let mut resolved_src = false;
+                    while acur != NO_ATTR {
+                        let entry = doc.attrs[acur as usize];
+                        let next_a = entry.next;
+                        let key = entry.key;
+                        let keep = matches!(
+                            key,
+                            Atom::HREF
+                                | Atom::SRC
+                                | Atom::SRCSET
+                                | Atom::DATA_SRC
+                                | Atom::DATA_ORIGINAL
+                                | Atom::DATA_LAZY_SRC
+                                | Atom::DATA_LANGUAGE
+                                | Atom::DATA_LANG
+                                | Atom::DATA_CODE_LANG
+                                | Atom::DATA_CALLOUT
+                                | Atom::DATA_WARKDOWN_MATH
+                                | Atom::DATA_WARKDOWN_LANG
+                                | Atom::DATA_WARKDOWN_CALLOUT
+                                | Atom::ALT
+                                | Atom::TITLE
+                                | Atom::COLSPAN
+                                | Atom::ROWSPAN
+                                | Atom::START
+                                | Atom::WIDTH
+                                | Atom::HEIGHT
+                        ) || (keep_classes && key == Atom::CLASS);
+                        if keep {
+                            if resolve_urls {
+                                if key == Atom::HREF && !resolved_href {
+                                    resolved_href = true;
+                                    let t = doc.span_str(entry.val).trim();
+                                    if !t.is_empty()
+                                        && !t.starts_with('#')
+                                        && !url::has_unsafe_scheme(t)
+                                        && (!url::is_http_url(t) || t.contains("/."))
+                                    {
+                                        doc.resolve_attr_entry_url(acur, base_url);
+                                    }
+                                } else if key == Atom::SRC && !resolved_src {
+                                    resolved_src = true;
+                                    let t = doc.span_str(entry.val).trim();
+                                    if !t.is_empty()
+                                        && !url::is_data_url(t)
+                                        && (!url::is_http_url(t) || t.contains("/."))
+                                    {
+                                        doc.resolve_attr_entry_url(acur, base_url);
+                                    }
                                 }
                             }
+                            doc.attrs[acur as usize].next = NO_ATTR;
+                            if new_first == NO_ATTR {
+                                new_first = acur;
+                            } else {
+                                doc.attrs[new_last as usize].next = acur;
+                            }
+                            new_last = acur;
                         }
-                        doc.attrs[acur as usize].next = NO_ATTR;
-                        if new_first == NO_ATTR {
-                            new_first = acur;
-                        } else {
-                            doc.attrs[new_last as usize].next = acur;
-                        }
-                        new_last = acur;
+                        acur = next_a;
                     }
-                    acur = next_a;
+                    if let NodeKind::Element(el) = &mut doc.nodes[id].kind {
+                        el.first_attr = new_first;
+                        el.last_attr = new_last;
+                    }
                 }
-                if let NodeKind::Element(el) = &mut doc.nodes[id].kind {
-                    el.first_attr = new_first;
-                    el.last_attr = new_last;
-                }
+                cur = doc.next_in_subtree(id, article, true);
             }
-            cur = doc.next_in_subtree(id, article, true);
-        } else {
-            cur = doc.next_after_subtree(id, article);
+            NodeKind::Document => {
+                cur = doc.next_in_subtree(id, article, true);
+            }
+            NodeKind::Comment(_) => {
+                cur = doc.next_after_subtree(id, article);
+            }
         }
     }
+    text_len
 }
 
-fn heading_duplicates_title(heading: &str, title: &str) -> bool {
+fn normalize_title_cmp(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.trim().chars() {
+        match ch {
+            '\u{2018}' | '\u{2019}' | '\u{2032}' => out.push('\''),
+            '\u{201C}' | '\u{201D}' => out.push('"'),
+            '\u{00A0}' => out.push(' '),
+            c => out.push(c.to_ascii_lowercase()),
+        }
+    }
+    out
+}
+
+pub(crate) fn heading_duplicates_title(heading: &str, title: &str) -> bool {
     if heading.is_empty() || title.is_empty() {
         return false;
     }
-    if heading.eq_ignore_ascii_case(title) {
+    let h_norm = normalize_title_cmp(heading);
+    let h_no_prefix = h_norm
+        .strip_prefix("title:")
+        .map(str::trim)
+        .unwrap_or(&h_norm);
+    let h_clean = h_no_prefix
+        .strip_suffix(" open access")
+        .map(|s| s.trim_end_matches(|c: char| c.is_whitespace() || c == '—' || c == '–' || c == '-'))
+        .unwrap_or(h_no_prefix);
+    let t_norm = normalize_title_cmp(title);
+    if h_norm == t_norm || h_no_prefix == t_norm || h_clean == t_norm {
         return true;
     }
-    for sep in [" | ", " - ", " — ", " – ", " :: ", " » "] {
-        for idx in [title.find(sep), title.rfind(sep)].into_iter().flatten() {
-            let prefix = title[..idx].trim();
-            let suffix = title[idx + sep.len()..].trim();
-            if heading.eq_ignore_ascii_case(prefix) || heading.eq_ignore_ascii_case(suffix) {
+    for sep in [
+        " | ", " - ", " — ", " – ", " :: ", " » ", " · ", " • ", " ◆ ", " : ", " / ", "—", "–",
+    ] {
+        for idx in [t_norm.find(sep), t_norm.rfind(sep)].into_iter().flatten() {
+            let prefix = t_norm[..idx].trim();
+            let suffix = t_norm[idx + sep.len()..].trim();
+            if h_norm == prefix
+                || h_norm == suffix
+                || h_no_prefix == prefix
+                || h_no_prefix == suffix
+                || h_clean == prefix
+                || h_clean == suffix
+            {
                 return true;
             }
         }
@@ -1618,10 +1891,15 @@ fn clean_one_conditionally(doc: &mut Document, node: NodeId, tag: &str, flags: u
     }
 
     let weight = class_weight(doc, node, flags);
+    if weight < 0.0 {
+        doc.decompose(node);
+        return;
+    }
     let mut p_count = 0usize;
     let mut img_count = 0usize;
     let mut li_count_raw = 0usize;
     let mut input_count = 0usize;
+    let mut has_heading = false;
 
     let mut total_chars = 0usize;
     let mut commas = 0usize;
@@ -1637,43 +1915,47 @@ fn clean_one_conditionally(doc: &mut Document, node: NodeId, tag: &str, flags: u
         if doc.is_live(id) {
             match doc.nodes[id].kind {
                 NodeKind::Text(span) => {
-                    if weight >= 0.0 {
-                        let s = doc.span_str(span);
-                        if a_weight > 0.0 {
-                            let local = count_text_stats_and_local(
-                                s,
-                                &mut total_chars,
-                                &mut commas,
-                                &mut in_ws,
-                                &mut started,
-                            );
-                            link_chars += local as f64 * a_weight;
-                        } else {
-                            count_text_stats(
-                                s,
-                                &mut total_chars,
-                                &mut commas,
-                                &mut in_ws,
-                                &mut started,
-                            );
-                        }
-                        // When weight >= 0.0, commas >= 10 always preserves the node (same as hitting <pre>/<code>).
-                        if commas >= 10 {
-                            return;
-                        }
+                    let s = doc.span_str(span);
+                    if a_weight > 0.0 {
+                        let local = count_text_stats_and_local(
+                            s,
+                            &mut total_chars,
+                            &mut commas,
+                            &mut in_ws,
+                            &mut started,
+                        );
+                        link_chars += local as f64 * a_weight;
+                    } else {
+                        count_text_stats(
+                            s,
+                            &mut total_chars,
+                            &mut commas,
+                            &mut in_ws,
+                            &mut started,
+                        );
+                    }
+                    if commas >= 10 {
+                        return;
                     }
                 }
                 NodeKind::Element(e) => {
                     match e.tag {
-                        Atom::PRE | Atom::CODE => return,
+                        Atom::PRE
+                        | Atom::CODE
+                        | Atom::MATH
+                        | Atom::MJX_CONTAINER
+                        | Atom::WARKDOWN_MATH => return,
                         Atom::P => p_count += 1,
                         Atom::IMG => img_count += 1,
                         Atom::LI => li_count_raw += 1,
                         Atom::INPUT => input_count += 1,
+                        Atom::H1 | Atom::H2 | Atom::H3 | Atom::H4 | Atom::H5 | Atom::H6 => {
+                            has_heading = true;
+                        }
                         _ => {}
                     }
                     if let Some(ch) = doc.nodes[id].first_child() {
-                        if weight >= 0.0 && e.tag == Atom::A {
+                        if e.tag == Atom::A {
                             let href = doc.attr_atom(id, Atom::HREF).unwrap_or("").trim();
                             let coeff = if href.is_empty() || href.starts_with('#') {
                                 0.3
@@ -1721,10 +2003,6 @@ fn clean_one_conditionally(doc: &mut Document, node: NodeId, tag: &str, flags: u
         cur = next;
     }
 
-    if weight < 0.0 {
-        doc.decompose(node);
-        return;
-    }
     if commas >= 10 {
         return;
     }
@@ -1737,12 +2015,32 @@ fn clean_one_conditionally(doc: &mut Document, node: NodeId, tag: &str, flags: u
     };
 
     let is_list = tag == "ul" || tag == "ol";
-    let should_remove = (!is_list && img_count > 1 && (p_count as f64 / img_count as f64) < 0.5)
+    // Preserve prose/diagram containers with bullet items or substantial text, and pure photo galleries
+    // (0 text + >=2 images), while still dropping link-heavy ad/recirc divs.
+    let img_heavy_drop = !is_list
+        && img_count > 1
+        && (p_count as f64 / img_count as f64) < 0.5
+        && total_chars > 0
+        && total_chars < 120
+        && li_count_raw == 0;
+    let tiny_non_list_drop = !is_list
+        && img_count == 0
+        && (total_chars == 0
+            || (total_chars < 25 && !has_heading && (weight < 0.0 || ld > 0.2 || input_count > 0)));
+    // Inside an already-selected article, preserve documentation/bibliography/See-Also <ul> lists
+    // (navigation chrome is already stripped by nav/aside/role/unlikely rules); only drop lists if
+    // dominated by inputs (already checked) or negative class weight (already dropped above).
+    let link_dense_drop = if is_list {
+        false
+    } else {
+        (weight < 25.0 && ld > 0.2) || (weight >= 25.0 && ld > 0.5)
+    };
+
+    let should_remove = img_heavy_drop
         || (!is_list && li_count > p_count as isize)
         || (input_count * 3 > p_count)
-        || (!is_list && total_chars < 25 && (img_count == 0 || img_count > 2))
-        || (weight < 25.0 && ld > 0.2)
-        || (weight >= 25.0 && ld > 0.5);
+        || tiny_non_list_drop
+        || link_dense_drop;
 
     if should_remove {
         doc.decompose(node);

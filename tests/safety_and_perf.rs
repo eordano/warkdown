@@ -129,6 +129,7 @@ fn large_realistic_document_is_fast() {
         fetched_at: "2026-12-19T14:00:00Z".to_string(),
         max_bytes: page::DEFAULT_MAX_BYTES,
         use_readability: true,
+        ..Default::default()
     };
 
     let t0 = Instant::now();
@@ -145,5 +146,103 @@ fn large_realistic_document_is_fast() {
         elapsed.as_millis() < 2500,
         "460 KiB page took {:?} even in debug build",
         elapsed
+    );
+}
+
+#[test]
+fn runtime_configurable_limits_report_hits_and_allow_raising() {
+    // 1. Node cap: tight cap triggers hit, raising it recovers full document.
+    let many_p = format!("<html><body>{}</body></html>", "<p>item</p>".repeat(50));
+    let tight = html::ParseLimits {
+        max_nodes: 20,
+        ..Default::default()
+    };
+    let doc_tight = html::parse_with_limits(&many_p, tight);
+    assert!(doc_tight.limits_hit.max_nodes);
+    assert!(doc_tight.nodes.len() <= 20);
+    let doc_ok = html::parse_with_limits(
+        &many_p,
+        html::ParseLimits {
+            max_nodes: 500,
+            ..Default::default()
+        },
+    );
+    assert!(!doc_ok.limits_hit.max_nodes);
+
+    // 2. Depth & attr caps + Markdown recursion depth cap + PageMeta reporting.
+    let deep = format!(
+        "<html><body>{}<p>leaf</p>{}</body></html>",
+        "<div>".repeat(40),
+        "</div>".repeat(40)
+    );
+    let doc_depth = html::parse_with_limits(
+        &deep,
+        html::ParseLimits {
+            max_open_depth: 10,
+            ..Default::default()
+        },
+    );
+    assert!(doc_depth.limits_hit.max_open_depth);
+
+    let mut attrs = String::from("<div ");
+    for i in 0..20 {
+        attrs.push_str(&format!("data-k{i}=\"v{i}\" "));
+    }
+    attrs.push_str(">hi</div>");
+    let doc_attrs = html::parse_with_limits(
+        &attrs,
+        html::ParseLimits {
+            max_attrs_per_element: 5,
+            ..Default::default()
+        },
+    );
+    assert!(doc_attrs.limits_hit.max_attrs_per_element);
+
+    let (md_out, meta) = page::render(
+        &PageInput {
+            url: "https://example.com/deep".to_string(),
+            final_url: "https://example.com/deep".to_string(),
+            status: 200,
+            content_type: "text/html; charset=utf-8".to_string(),
+            body: deep.into_bytes(),
+            clipped: false,
+        },
+        &RenderOptions {
+            use_readability: false,
+            max_md_depth: 12,
+            ..Default::default()
+        },
+    );
+    assert!(md_out.contains("leaf"));
+    assert!(meta.limits_hit.max_md_depth);
+    assert!(meta.to_json_value().to_compact_string().contains("\"limits_hit\":[\"max_md_depth\"]"));
+
+    // 3. JSON custom depth cap.
+    let nested_json = format!("{}{}", "[".repeat(30), "]".repeat(30));
+    assert!(json::parse_with_max_depth(&nested_json, 10).is_err());
+    assert!(json::parse_with_max_depth(&nested_json, 40).is_ok());
+
+    // 4. CLI flags `--max-nodes` warn clearly on stderr when hit, and stay quiet when raised.
+    let bin = env!("CARGO_BIN_EXE_warkdown");
+    let mut child = std::process::Command::new(bin)
+        .args(["--no-readability", "--max-nodes", "15"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn warkdown");
+    use std::io::Write;
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(many_p.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("--max-nodes"),
+        "expected actionable --max-nodes warning on stderr, got: {stderr}"
     );
 }

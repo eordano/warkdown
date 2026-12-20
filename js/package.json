@@ -1,6 +1,6 @@
 {
   "name": "warkdown",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Zero-dependency Rust HTML5 parser, Mozilla Readability extractor, and Markdown converter in WebAssembly (main thread + Web Worker)",
   "license": "MIT",
   "type": "module",

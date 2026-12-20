@@ -10,13 +10,12 @@ use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::Path;
 use std::time::Duration;
 
-use crate::fetch::{effective_headers, FetchOptions};
+use crate::fetch::{
+    effective_headers, FetchOptions, DEFAULT_MAX_DECOMPRESSED_BYTES, DEFAULT_MAX_HEADER_BYTES,
+};
 use crate::inflate;
 use crate::page::PageInput;
 use crate::url;
-
-const MAX_HEADER_BYTES: usize = 640 * 1024;
-const MAX_DECOMPRESSED_BYTES: usize = 160 * 1024 * 1024;
 
 pub trait ReadWrite: Read + Write {}
 impl<T: Read + Write> ReadWrite for T {}
@@ -316,7 +315,10 @@ fn format_host_port(host: &str, port: u16, omit_default: bool) -> String {
 
 type HeaderBlock = (u16, Vec<(String, String)>, String);
 
-fn read_header_block<R: BufRead>(reader: &mut R) -> Result<HeaderBlock, String> {
+fn read_header_block<R: BufRead>(
+    reader: &mut R,
+    max_header_bytes: usize,
+) -> Result<HeaderBlock, String> {
     let mut raw = String::new();
     let mut status_line = String::new();
     let n = reader
@@ -342,8 +344,10 @@ fn read_header_block<R: BufRead>(reader: &mut R) -> Result<HeaderBlock, String> 
             break;
         }
         raw.push_str(&line);
-        if raw.len() > MAX_HEADER_BYTES {
-            return Err("HTTP response headers exceed 64 KiB limit".to_string());
+        if raw.len() > max_header_bytes {
+            return Err(format!(
+                "HTTP response headers exceeded --max-header-bytes limit ({max_header_bytes} bytes); raise it with --max-header-bytes <SIZE>"
+            ));
         }
         let trimmed = line.trim_end_matches(&['\r', '\n'][..]);
         if trimmed.is_empty() {
@@ -540,8 +544,13 @@ pub fn fetch_direct(
         let _ = stream.flush();
 
         let mut reader = BufReader::with_capacity(64 * 1024, stream);
+        let max_hdr = if opts.max_header_bytes == 0 {
+            DEFAULT_MAX_HEADER_BYTES
+        } else {
+            opts.max_header_bytes
+        };
         let (status, resp_headers, raw_block) = loop {
-            let (st, hdrs, raw) = read_header_block(&mut reader)?;
+            let (st, hdrs, raw) = read_header_block(&mut reader, max_hdr)?;
             all_raw_headers.push_str(&raw);
             if (100..200).contains(&st) {
                 continue;
@@ -578,11 +587,24 @@ pub fn fetch_direct(
 
         if !clipped && !body.is_empty()
             && let Some(ce) = header_val(&resp_headers, "content-encoding") {
+                let max_decomp = if opts.max_decompressed_bytes == 0 {
+                    DEFAULT_MAX_DECOMPRESSED_BYTES
+                } else {
+                    opts.max_decompressed_bytes
+                };
                 let ce_l = ce.trim().to_ascii_lowercase();
                 if ce_l == "gzip" || ce_l == "x-gzip" {
-                    body = inflate::gunzip(&body, MAX_DECOMPRESSED_BYTES)?;
+                    body = inflate::gunzip(&body, max_decomp).map_err(|e| {
+                        format!(
+                            "{e} (active --max-decompressed-bytes={max_decomp}; raise with --max-decompressed-bytes <SIZE>)"
+                        )
+                    })?;
                 } else if ce_l == "deflate" {
-                    body = inflate::inflate_http_deflate(&body, MAX_DECOMPRESSED_BYTES)?;
+                    body = inflate::inflate_http_deflate(&body, max_decomp).map_err(|e| {
+                        format!(
+                            "{e} (active --max-decompressed-bytes={max_decomp}; raise with --max-decompressed-bytes <SIZE>)"
+                        )
+                    })?;
                 }
             }
 

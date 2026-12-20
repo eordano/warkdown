@@ -553,3 +553,55 @@ fn cli_error_messages_guide_the_user() {
     let err = String::from_utf8_lossy(&missing_out.stderr);
     assert!(err.contains("warkdown URL"), "{err}");
 }
+
+#[test]
+fn cli_auto_detects_canonical_and_og_url_and_supports_base_url_for_links() {
+    // 1. Piped HTML with <link rel="canonical"> resolves relative links & images with zero flags
+    let canonical_html = r#"<!doctype html><html><head>
+<link rel="canonical" href="https://docs.example.org/guides/start">
+</head><body><main><p>See <a href="/api">API</a> and <img src="/img/arch.png" alt="Arch">.</p></main></body></html>"#;
+    let mut child = Command::new(warkdown_bin())
+        .arg("--no-readability")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(canonical_html.as_bytes()).unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    let md = String::from_utf8(out.stdout).unwrap();
+    assert!(md.contains("[API](https://docs.example.org/api)"), "{md}");
+    assert!(md.contains("![Arch](https://docs.example.org/img/arch.png)"), "{md}");
+
+    // 2. Piped HTML with <meta property="og:url"> resolves relative links & images with zero flags
+    let og_html = r#"<!doctype html><html><head>
+<meta property="og:url" content="https://blog.example.net/posts/hello">
+</head><body><main><p>Read <a href="next">Next</a>.</p></main></body></html>"#;
+    let mut child2 = Command::new(warkdown_bin())
+        .arg("--no-readability")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child2.stdin.take().unwrap().write_all(og_html.as_bytes()).unwrap();
+    let out2 = child2.wait_with_output().unwrap();
+    assert!(out2.status.success());
+    let md2 = String::from_utf8(out2.stdout).unwrap();
+    assert!(md2.contains("[Next](https://blog.example.net/posts/next)"), "{md2}");
+
+    // 3. Explicit --base-url-for-links overrides auto-detected canonical URL
+    let mut child3 = Command::new(warkdown_bin())
+        .args(["--no-readability", "--base-url-for-links", "https://override.example/v2/"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child3.stdin.take().unwrap().write_all(canonical_html.as_bytes()).unwrap();
+    let out3 = child3.wait_with_output().unwrap();
+    assert!(out3.status.success());
+    let md3 = String::from_utf8(out3.stdout).unwrap();
+    assert!(md3.contains("[API](https://override.example/api)"), "{md3}");
+}

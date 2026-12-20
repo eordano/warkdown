@@ -89,6 +89,7 @@ fn bench_doc(name: &str, url: &str, bytes: &[u8], iters: usize) {
         fetched_at: "2026-12-19T15:00:00Z".to_string(),
         max_bytes: page::DEFAULT_MAX_BYTES,
         use_readability: true,
+        ..Default::default()
     };
 
     let (med_total, p95_total, allocs_total, bytes_total) =
@@ -110,6 +111,7 @@ fn bench_doc(name: &str, url: &str, bytes: &[u8], iters: usize) {
                 char_threshold: 500,
                 keep_low_confidence: true,
                 check_readerable: true,
+                ..Default::default()
             },
         )
     });

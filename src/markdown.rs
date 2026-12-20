@@ -58,23 +58,27 @@ pub fn code_language(doc: &Document, pre_id: NodeId) -> &str {
     ""
 }
 
-const MAX_MD_DEPTH: usize = 384;
+pub const DEFAULT_MAX_MD_DEPTH: usize = 384;
 
 #[derive(Clone, Copy)]
 struct Ctx {
     inline: bool,
     in_pre: bool,
+    in_table: bool,
     list_depth: usize,
     depth: usize,
+    max_depth: usize,
 }
 
 impl Ctx {
-    fn root() -> Self {
+    fn root(max_depth: usize) -> Self {
         Self {
             inline: false,
             in_pre: false,
+            in_table: false,
             list_depth: 0,
             depth: 0,
+            max_depth: max_depth.max(1),
         }
     }
 
@@ -89,13 +93,31 @@ impl Ctx {
 
 /// Convert a DOM subtree rooted at `root` into Markdown using a single pre-sized output buffer.
 pub fn convert(doc: &Document, root: NodeId) -> String {
+    convert_with_max_depth(doc, root, DEFAULT_MAX_MD_DEPTH)
+}
+
+/// Convert a DOM subtree rooted at `root` into Markdown with a custom recursion depth cap.
+pub fn convert_with_max_depth(doc: &Document, root: NodeId, max_depth: usize) -> String {
+    convert_with_report(doc, root, max_depth).0
+}
+
+/// Convert a DOM subtree into Markdown with a custom recursion depth cap, also returning whether
+/// `max_depth` was reached and flattened.
+pub fn convert_with_report(doc: &Document, root: NodeId, max_depth: usize) -> (String, bool) {
+    let eff_depth = max_depth.max(1);
     let mut out = String::with_capacity(doc.nodes.len().saturating_mul(24).min(1024 * 1024));
-    convert_into(doc, root, Ctx::root(), &mut out);
-    out
+    convert_into(doc, root, Ctx::root(eff_depth), &mut out);
+    let md = if out.contains("\\(") || out.contains("\\[") || out.contains("\\begin{") {
+        normalize_mathjax_delimiters(&out)
+    } else {
+        out
+    };
+    let hit = doc.max_depth_seen >= eff_depth && doc.subtree_depth_exceeds(root, eff_depth);
+    (md, hit)
 }
 
 fn convert_children_into(doc: &Document, parent: NodeId, ctx: Ctx, out: &mut String) {
-    if ctx.depth >= MAX_MD_DEPTH {
+    if ctx.depth >= ctx.max_depth {
         let txt = doc.normalized_text(parent);
         out.push_str(&txt);
         return;
@@ -309,37 +331,68 @@ fn convert_into(doc: &Document, mut id: NodeId, ctx: Ctx, out: &mut String) {
                     }
                 }
                 Atom::H1 | Atom::H2 | Atom::H3 | Atom::H4 | Atom::H5 | Atom::H6 => {
-                    let level = match e.tag {
-                        Atom::H1 => 1,
-                        Atom::H2 => 2,
-                        Atom::H3 => 3,
-                        Atom::H4 => 4,
-                        Atom::H5 => 5,
-                        _ => 6,
-                    };
-                    let prefix_start = out.len();
-                    out.push_str("\n\n");
-                    for _ in 0..level {
-                        out.push('#');
-                    }
-                    out.push(' ');
-                    let content_start = out.len();
-                    convert_children_into(doc, id, Ctx { inline: true, ..ctx }, out);
-                    if collapse_appended_in_place(out, content_start) {
-                        out.push_str("\n\n");
+                    if ctx.in_pre {
+                        convert_children_into(doc, id, ctx, out);
+                    } else if ctx.inline {
+                        let start = out.len();
+                        if start > 0 && !out.ends_with([' ', '\n', '[']) {
+                            out.push(' ');
+                        }
+                        let content_start = out.len();
+                        convert_children_into(doc, id, ctx, out);
+                        if !collapse_appended_in_place(out, content_start) {
+                            out.truncate(start);
+                        }
                     } else {
-                        out.truncate(prefix_start);
+                        let level = match e.tag {
+                            Atom::H1 => 1,
+                            Atom::H2 => 2,
+                            Atom::H3 => 3,
+                            Atom::H4 => 4,
+                            Atom::H5 => 5,
+                            _ => 6,
+                        };
+                        let prefix_start = out.len();
+                        out.push_str("\n\n");
+                        for _ in 0..level {
+                            out.push('#');
+                        }
+                        out.push(' ');
+                        let content_start = out.len();
+                        convert_children_into(doc, id, Ctx { inline: true, ..ctx }, out);
+                        if collapse_appended_in_place(out, content_start) {
+                            out.push_str("\n\n");
+                        } else {
+                            out.truncate(prefix_start);
+                        }
                     }
                 }
                 Atom::P => {
-                    let prefix_start = out.len();
-                    out.push_str("\n\n");
-                    let content_start = out.len();
-                    convert_children_into(doc, id, ctx, out);
-                    if trim_appended_in_place(out, content_start) {
-                        out.push_str("\n\n");
+                    if ctx.in_pre {
+                        convert_children_into(doc, id, ctx, out);
+                        if !out.ends_with('\n') {
+                            out.push('\n');
+                        }
+                    } else if ctx.inline {
+                        let start = out.len();
+                        if start > 0 && !out.ends_with([' ', '\n', '[']) {
+                            out.push(' ');
+                        }
+                        let content_start = out.len();
+                        convert_children_into(doc, id, ctx, out);
+                        if !trim_appended_in_place(out, content_start) {
+                            out.truncate(start);
+                        }
                     } else {
-                        out.truncate(prefix_start);
+                        let prefix_start = out.len();
+                        out.push_str("\n\n");
+                        let content_start = out.len();
+                        convert_children_into(doc, id, ctx, out);
+                        if trim_appended_in_place(out, content_start) {
+                            out.push_str("\n\n");
+                        } else {
+                            out.truncate(prefix_start);
+                        }
                     }
                 }
                 Atom::DIV
@@ -353,10 +406,25 @@ fn convert_into(doc: &Document, mut id: NodeId, ctx: Ctx, out: &mut String) {
                 | Atom::ADDRESS
                 | Atom::DETAILS
                 | Atom::SUMMARY => {
-                    if ctx.inline {
+                    if ctx.in_pre {
                         let start = out.len();
                         convert_children_into(doc, id, ctx, out);
-                        trim_appended_in_place(out, start);
+                        if out.len() > start
+                            && !out.ends_with('\n')
+                            && doc.nodes[id].next_sibling().is_some()
+                        {
+                            out.push('\n');
+                        }
+                    } else if ctx.inline {
+                        let start = out.len();
+                        if start > 0 && !out.ends_with([' ', '\n', '[']) {
+                            out.push(' ');
+                        }
+                        let content_start = out.len();
+                        convert_children_into(doc, id, ctx, out);
+                        if !trim_appended_in_place(out, content_start) {
+                            out.truncate(start);
+                        }
                     } else {
                         let prefix_start = out.len();
                         out.push_str("\n\n");
@@ -370,18 +438,42 @@ fn convert_into(doc: &Document, mut id: NodeId, ctx: Ctx, out: &mut String) {
                     }
                 }
                 Atom::BR => {
-                    if ctx.inline {
+                    if ctx.in_pre {
+                        out.push('\n');
+                    } else if ctx.inline {
                         out.push(' ');
                     } else {
                         out.push_str("  \n");
                     }
                 }
-                Atom::HR => out.push_str("\n\n---\n\n"),
-                Atom::STRONG | Atom::B => wrap_inline_into(doc, id, "**", ctx, out),
-                Atom::EM | Atom::I | Atom::CITE | Atom::VAR => {
-                    wrap_inline_into(doc, id, "*", ctx, out)
+                Atom::HR => {
+                    if !ctx.inline {
+                        out.push_str("\n\n---\n\n");
+                    } else if !out.is_empty() && !out.ends_with([' ', '\n']) {
+                        out.push(' ');
+                    }
                 }
-                Atom::DEL | Atom::S | Atom::STRIKE => wrap_inline_into(doc, id, "~~", ctx, out),
+                Atom::STRONG | Atom::B => {
+                    if ctx.in_pre {
+                        convert_children_into(doc, id, ctx, out);
+                    } else {
+                        wrap_inline_into(doc, id, "**", ctx, out);
+                    }
+                }
+                Atom::EM | Atom::I | Atom::CITE | Atom::VAR => {
+                    if ctx.in_pre {
+                        convert_children_into(doc, id, ctx, out);
+                    } else {
+                        wrap_inline_into(doc, id, "*", ctx, out);
+                    }
+                }
+                Atom::DEL | Atom::S | Atom::STRIKE => {
+                    if ctx.in_pre {
+                        convert_children_into(doc, id, ctx, out);
+                    } else {
+                        wrap_inline_into(doc, id, "~~", ctx, out);
+                    }
+                }
                 Atom::CODE | Atom::KBD | Atom::SAMP | Atom::TT => {
                     if ctx.in_pre {
                         convert_children_into(doc, id, ctx, out);
@@ -405,26 +497,66 @@ fn convert_into(doc: &Document, mut id: NodeId, ctx: Ctx, out: &mut String) {
                     }
                 }
                 Atom::A => {
-                    let href = doc.attr_atom(id, Atom::HREF).unwrap_or("").trim();
-                    if href.is_empty() {
-                        let start = out.len();
-                        convert_children_into(doc, id, Ctx { inline: true, ..ctx }, out);
-                        collapse_appended_in_place(out, start);
+                    if ctx.in_pre {
+                        convert_children_into(doc, id, ctx, out);
                     } else {
-                        let bracket_start = out.len();
-                        out.push('[');
-                        let text_start = out.len();
-                        convert_children_into(doc, id, Ctx { inline: true, ..ctx }, out);
-                        if collapse_appended_in_place(out, text_start) {
-                            out.push_str("](");
-                            out.push_str(href);
-                            out.push(')');
+                        let href = doc.attr_atom(id, Atom::HREF).unwrap_or("").trim();
+                        if href.is_empty() {
+                            let start = out.len();
+                            convert_children_into(doc, id, Ctx { inline: true, ..ctx }, out);
+                            let slice = &out[start..];
+                            let had_ws = !slice.is_empty();
+                            let lead_ws = slice.starts_with(char::is_whitespace);
+                            let trail_ws = slice.ends_with(char::is_whitespace);
+                            if collapse_appended_in_place(out, start) {
+                                if lead_ws && start > 0 && !out[..start].ends_with([' ', '\n']) {
+                                    out.insert(start, ' ');
+                                }
+                                if trail_ws {
+                                    out.push(' ');
+                                }
+                            } else if had_ws && start > 0 && !out[..start].ends_with([' ', '\n', '(']) {
+                                out.push(' ');
+                            }
                         } else {
-                            out.truncate(bracket_start);
+                            let bracket_start = out.len();
+                            out.push('[');
+                            let text_start = out.len();
+                            convert_children_into(doc, id, Ctx { inline: true, ..ctx }, out);
+                            let raw_slice = &out[text_start..];
+                            let had_ws = !raw_slice.is_empty();
+                            let lead_ws = raw_slice.starts_with(char::is_whitespace);
+                            let trail_ws = raw_slice.ends_with(char::is_whitespace);
+                            if collapse_appended_in_place(out, text_start) {
+                                out.push_str("](");
+                                out.push_str(href);
+                                out.push(')');
+                                let prev = &out[..bracket_start];
+                                let need_sep = bracket_start > 0
+                                    && !prev.ends_with([' ', '\n', '('])
+                                    && (lead_ws || ends_with_completed_link(prev));
+                                if need_sep {
+                                    out.insert(bracket_start, ' ');
+                                }
+                                if trail_ws {
+                                    out.push(' ');
+                                }
+                            } else {
+                                out.truncate(bracket_start);
+                                if had_ws
+                                    && !out.is_empty()
+                                    && !out.ends_with([' ', '\n', '('])
+                                {
+                                    out.push(' ');
+                                }
+                            }
                         }
                     }
                 }
                 Atom::IMG => {
+                    if ctx.in_pre {
+                        return;
+                    }
                     let src = doc.attr_atom(id, Atom::SRC).unwrap_or("");
                     if !(src.starts_with("http://") || src.starts_with("https://")) {
                         return;
@@ -439,11 +571,17 @@ fn convert_into(doc: &Document, mut id: NodeId, ctx: Ctx, out: &mut String) {
                         out.push_str(&alt);
                         out.push(']');
                     } else {
+                        if !out.is_empty() && !out.ends_with([' ', '\n', '(']) {
+                            out.push(' ');
+                        }
                         out.push_str("![");
                         out.push_str(&alt);
                         out.push_str("](");
                         out.push_str(src);
                         out.push(')');
+                        if next_sibling_needs_img_space(doc, id) {
+                            out.push(' ');
+                        }
                     }
                 }
                 Atom::BLOCKQUOTE => {
@@ -452,15 +590,23 @@ fn convert_into(doc: &Document, mut id: NodeId, ctx: Ctx, out: &mut String) {
                     let trimmed = inner.trim();
                     if !trimmed.is_empty() {
                         out.push_str("\n\n");
-                        for (idx, line) in trimmed.lines().enumerate() {
-                            if idx > 0 {
-                                out.push('\n');
-                            }
+                        let mut prev_blank = false;
+                        let mut first = true;
+                        for line in trimmed.lines() {
                             if line.trim().is_empty() {
-                                out.push('>');
+                                if prev_blank || first {
+                                    continue;
+                                }
+                                out.push_str("\n>");
+                                prev_blank = true;
                             } else {
+                                if !first {
+                                    out.push('\n');
+                                }
                                 out.push_str("> ");
                                 out.push_str(line);
+                                prev_blank = false;
+                                first = false;
                             }
                         }
                         out.push_str("\n\n");
@@ -506,7 +652,14 @@ fn convert_into(doc: &Document, mut id: NodeId, ctx: Ctx, out: &mut String) {
                     let content_start = out.len();
                     convert_children_into(doc, id, ctx, out);
                     if trim_appended_in_place(out, content_start) {
-                        out.push('\n');
+                        if out[content_start..].starts_with("```")
+                            || out[content_start..].starts_with("~~~")
+                        {
+                            out.replace_range(prefix_start..content_start, "\n\n");
+                            out.push_str("\n\n");
+                        } else {
+                            out.push('\n');
+                        }
                     } else {
                         out.truncate(prefix_start);
                     }
@@ -528,13 +681,44 @@ fn wrap_inline_into(doc: &Document, id: NodeId, marker: &str, ctx: Ctx, out: &mu
     let slice = &out[start..];
     let trimmed = slice.trim();
     if trimmed.is_empty() {
+        let had_ws = !slice.is_empty();
         out.truncate(start);
+        if had_ws && !out.is_empty() && !out.ends_with([' ', '\n']) {
+            out.push(' ');
+        }
+        return;
+    }
+    // Never wrap multi-line/block content (lists, paragraphs, code blocks) in inline emphasis markers.
+    if trimmed.contains('\n') {
         return;
     }
     let has_lead_ws = slice.starts_with(char::is_whitespace);
     let has_trail_ws = slice.ends_with(char::is_whitespace);
+    // Avoid wrapping bare `*` footnote stars (e.g. `<em><strong>*</strong> ...</em>`) in 6+ stars.
+    if (marker == "**" || marker == "*") && trimmed.bytes().all(|b| b == b'*') {
+        let count = trimmed.len();
+        out.truncate(start);
+        if has_lead_ws && !out.is_empty() && !out.ends_with([' ', '\n']) {
+            out.push(' ');
+        }
+        for _ in 0..count {
+            out.push_str("\\*");
+        }
+        if has_trail_ws {
+            out.push(' ');
+        }
+        return;
+    }
     trim_appended_in_place(out, start);
-    if has_lead_ws {
+    let mbyte = marker.as_bytes()[0];
+    let can_merge = !has_lead_ws
+        && start >= marker.len()
+        && out[..start].ends_with(marker)
+        && (start == marker.len() || out.as_bytes()[start - marker.len() - 1] != mbyte);
+    if can_merge {
+        // Merge adjacent same-style tags (`<strong>F</strong><strong>igure</strong>` -> `**Figure**`)
+        out.drain(start - marker.len()..start);
+    } else if has_lead_ws {
         out.insert_str(start, marker);
         out.insert(start, ' ');
     } else {
@@ -546,7 +730,73 @@ fn wrap_inline_into(doc: &Document, id: NodeId, marker: &str, ctx: Ctx, out: &mu
     }
 }
 
+#[inline]
+fn ends_with_completed_link(s: &str) -> bool {
+    if !s.ends_with(')') {
+        return false;
+    }
+    let line = s.rsplit('\n').next().unwrap_or(s);
+    line.contains("](")
+}
+
+fn next_sibling_needs_img_space(doc: &Document, id: NodeId) -> bool {
+    let mut sib = doc.nodes[id].next_sibling();
+    while let Some(s) = sib {
+        if !doc.is_live(s) {
+            sib = doc.nodes[s].next_sibling();
+            continue;
+        }
+        return match doc.nodes[s].kind {
+            NodeKind::Text(span) => {
+                let txt = doc.span_str(span);
+                match txt.chars().next() {
+                    Some(c) if c.is_whitespace() => false,
+                    Some(',' | '.' | ';' | ':' | '!' | '?' | ')' | ']') => false,
+                    Some(_) => true,
+                    None => {
+                        sib = doc.nodes[s].next_sibling();
+                        continue;
+                    }
+                }
+            }
+            NodeKind::Element(e) => matches!(
+                e.tag,
+                Atom::SPAN
+                    | Atom::A
+                    | Atom::STRONG
+                    | Atom::B
+                    | Atom::EM
+                    | Atom::I
+                    | Atom::CODE
+                    | Atom::SMALL
+                    | Atom::MARK
+                    | Atom::SUP
+                    | Atom::SUB
+                    | Atom::TIME
+                    | Atom::ABBR
+                    | Atom::CITE
+            ),
+            NodeKind::Comment(_) => {
+                sib = doc.nodes[s].next_sibling();
+                continue;
+            }
+            NodeKind::Document => false,
+        };
+    }
+    false
+}
+
 fn wrap_inline_code_in_place(out: &mut String, start: usize) {
+    let slice = &out[start..];
+    let trimmed = slice.trim();
+    if trimmed.is_empty() {
+        out.truncate(start);
+        return;
+    }
+    let has_lead_ws = slice.starts_with(char::is_whitespace);
+    let has_trail_ws = slice.ends_with(char::is_whitespace);
+    trim_appended_in_place(out, start);
+
     let slice = &out[start..];
     let mut max_run = 0usize;
     let mut run = 0usize;
@@ -563,11 +813,20 @@ fn wrap_inline_code_in_place(out: &mut String, start: usize) {
     let pad = slice.starts_with('`') || slice.ends_with('`');
     if max_run == 0 && !pad {
         out.insert(start, '`');
+        if has_lead_ws && start > 0 && !out[..start].ends_with([' ', '\n']) {
+            out.insert(start, ' ');
+        }
         out.push('`');
+        if has_trail_ws {
+            out.push(' ');
+        }
         return;
     }
     let ticks_len = max_run + 1;
-    let mut prefix = String::with_capacity(ticks_len + 1);
+    let mut prefix = String::with_capacity(ticks_len + 2);
+    if has_lead_ws && start > 0 && !out[..start].ends_with([' ', '\n']) {
+        prefix.push(' ');
+    }
     for _ in 0..ticks_len {
         prefix.push('`');
     }
@@ -580,6 +839,9 @@ fn wrap_inline_code_in_place(out: &mut String, start: usize) {
     }
     for _ in 0..ticks_len {
         out.push('`');
+    }
+    if has_trail_ws {
+        out.push(' ');
     }
 }
 
@@ -610,7 +872,64 @@ fn convert_list_into(doc: &Document, list_id: NodeId, ordered: bool, ctx: Ctx, o
     let mut ch = doc.nodes[list_id].first_child();
     while let Some(child) = ch {
         ch = doc.nodes[child].next_sibling();
-        if !doc.is_live(child) || doc.tag(child) != Some("li") {
+        if !doc.is_live(child) {
+            continue;
+        }
+        let child_tag = doc.tag_atom(child);
+        if child_tag != Some(Atom::LI) {
+            // Handle non-<li> direct children inside <ul>/<ol> (e.g. NotionNext nested lists/divs/code/quotes).
+            if matches!(child_tag, Some(Atom::UL | Atom::OL)) {
+                sub.clear();
+                convert_list_into(
+                    doc,
+                    child,
+                    child_tag == Some(Atom::OL),
+                    Ctx {
+                        list_depth: ctx.list_depth + 1,
+                        ..ctx
+                    },
+                    &mut sub,
+                );
+                let sub_trimmed = sub.trim_matches('\n');
+                if !sub_trimmed.is_empty() {
+                    if wrote_any {
+                        out.push('\n');
+                    }
+                    wrote_any = true;
+                    out.push_str(sub_trimmed);
+                }
+            } else {
+                item_parts.clear();
+                convert_into(
+                    doc,
+                    child,
+                    Ctx {
+                        list_depth: ctx.list_depth + 1,
+                        ..ctx
+                    },
+                    &mut item_parts,
+                );
+                let block_text = item_parts.trim();
+                if !block_text.is_empty() {
+                    if wrote_any {
+                        out.push_str("\n\n");
+                    }
+                    wrote_any = true;
+                    let cont_indent = indent_len + 2;
+                    for (line_i, line) in block_text.lines().enumerate() {
+                        if line_i > 0 {
+                            out.push('\n');
+                        }
+                        let lt = line.trim_end();
+                        if !lt.is_empty() {
+                            for _ in 0..cont_indent {
+                                out.push(' ');
+                            }
+                            out.push_str(lt);
+                        }
+                    }
+                }
+            }
             continue;
         }
 
@@ -724,19 +1043,27 @@ fn convert_callout_into(doc: &Document, id: NodeId, kind: &str, ctx: Ctx, out: &
             }
         }
     }
+    while lines.last().is_some_and(|l| l.trim().is_empty()) {
+        lines.pop();
+    }
     if lines.is_empty() {
         return;
     }
     out.push_str("\n\n> [!");
     out.push_str(kind);
     out.push(']');
+    let mut prev_blank = false;
     for line in lines {
-        out.push('\n');
         if line.trim().is_empty() {
-            out.push('>');
+            if prev_blank {
+                continue;
+            }
+            out.push_str("\n>");
+            prev_blank = true;
         } else {
-            out.push_str("> ");
+            out.push_str("\n> ");
             out.push_str(line);
+            prev_blank = false;
         }
     }
     out.push_str("\n\n");
@@ -769,22 +1096,98 @@ fn convert_table_into(doc: &Document, table_id: NodeId, ctx: Ctx, out: &mut Stri
         }
     }
 
+    // Nested <table> inside a <td>/<th>: flatten cleanly as inline cell text without GFM headers.
+    if ctx.in_table {
+        let mut first_row = true;
+        for tr in tr_ids {
+            let mut row_buf = String::new();
+            let mut ch = doc.nodes[tr].first_child();
+            while let Some(child) = ch {
+                if doc.is_live(child) && matches!(doc.tag_atom(child), Some(Atom::TD | Atom::TH)) {
+                    let mut raw = String::new();
+                    convert_children_into(doc, child, Ctx { inline: true, in_table: true, ..ctx }, &mut raw);
+                    let cell = collapse_whitespace(&raw);
+                    if !cell.is_empty() {
+                        if !row_buf.is_empty() {
+                            row_buf.push(' ');
+                        }
+                        row_buf.push_str(&cell);
+                    }
+                }
+                ch = doc.nodes[child].next_sibling();
+            }
+            if !row_buf.is_empty() {
+                if !first_row {
+                    out.push_str("; ");
+                }
+                out.push_str(&row_buf);
+                first_row = false;
+            }
+        }
+        return;
+    }
+
+    // Respect `rowspan` and `colspan` so spanned cells stay in their true columns.
+    let mut pending_rowspans: Vec<usize> = Vec::new();
     for tr in tr_ids {
-        let mut cells = Vec::new();
+        let mut cells: Vec<String> = Vec::new();
+        let mut col = 0usize;
+        let mut has_any_cell = false;
         let mut ch = doc.nodes[tr].first_child();
         while let Some(child) = ch {
-            if doc.is_live(child) && matches!(doc.tag(child), Some("td" | "th")) {
+            if doc.is_live(child) && matches!(doc.tag_atom(child), Some(Atom::TD | Atom::TH)) {
+                has_any_cell = true;
+                while col < pending_rowspans.len() && pending_rowspans[col] > 0 {
+                    cells.push(String::new());
+                    pending_rowspans[col] -= 1;
+                    col += 1;
+                }
+                let colspan = doc
+                    .attr_atom(child, Atom::COLSPAN)
+                    .and_then(|s| s.trim().parse::<usize>().ok())
+                    .unwrap_or(1)
+                    .clamp(1, 32);
+                let rowspan = doc
+                    .attr_atom(child, Atom::ROWSPAN)
+                    .and_then(|s| s.trim().parse::<usize>().ok())
+                    .unwrap_or(1)
+                    .clamp(1, 32);
                 let mut raw = String::new();
-                convert_children_into(doc, child, Ctx { inline: true, ..ctx }, &mut raw);
+                convert_children_into(
+                    doc,
+                    child,
+                    Ctx {
+                        inline: true,
+                        in_table: true,
+                        ..ctx
+                    },
+                    &mut raw,
+                );
                 let mut cell = collapse_whitespace(&raw);
                 if cell.contains('|') {
                     cell = cell.replace('|', "\\|");
                 }
-                cells.push(cell);
+                for span_i in 0..colspan {
+                    if col >= pending_rowspans.len() {
+                        pending_rowspans.resize(col + 1, 0);
+                    }
+                    if rowspan > 1 {
+                        pending_rowspans[col] = rowspan - 1;
+                    }
+                    cells.push(if span_i == 0 { cell.clone() } else { String::new() });
+                    col += 1;
+                }
             }
             ch = doc.nodes[child].next_sibling();
         }
-        if !cells.is_empty() {
+        while col < pending_rowspans.len() {
+            if pending_rowspans[col] > 0 {
+                cells.push(String::new());
+                pending_rowspans[col] -= 1;
+            }
+            col += 1;
+        }
+        if has_any_cell && !cells.is_empty() {
             rows.push(cells);
         }
     }
@@ -864,6 +1267,12 @@ fn match_fence_marker(trimmed: &str) -> Option<&str> {
 /// in ONE allocation.
 pub fn tidy(md: &str) -> String {
     let mut out = String::with_capacity(md.len() + 1);
+    tidy_into(md, &mut out);
+    out
+}
+
+/// Append tidied Markdown directly into `out` with zero intermediate String allocations.
+pub fn tidy_into(md: &str, out: &mut String) {
     let has_empty_links = md.contains("[](");
     let mut blank = 0usize;
     let mut started = false;
@@ -927,7 +1336,7 @@ pub fn tidy(md: &str) -> String {
             out.push('\n');
         }
         let content_start = out.len();
-        push_without_empty_links(raw_line, &mut out);
+        push_without_empty_links(raw_line, out);
         if out[content_start..].trim().is_empty() {
             out.truncate(line_start);
             if started {
@@ -940,7 +1349,6 @@ pub fn tidy(md: &str) -> String {
     }
 
     out.push('\n');
-    out
 }
 
 /// Bound `text` to at most `limit` UTF-8 bytes on a line boundary, closing any open code fence.
@@ -988,4 +1396,174 @@ pub fn bound(text: &str, limit: usize) -> (String, bool) {
         }
     result.push_str(&note);
     (result, true)
+}
+
+/// Convert unrendered client-side MathJax delimiters (`\(...\)`, `\[...\]`, and bare
+/// `\begin{align|aligned|equation|gather|multline}...\end{...}`) outside code fences,
+/// inline code spans, and existing `$$` blocks into standard `$...$` / `$$...$$` LaTeX.
+fn normalize_mathjax_delimiters(s: &str) -> String {
+    const MATH_ENVS: &[&str] = &[
+        "align",
+        "align*",
+        "aligned",
+        "equation",
+        "equation*",
+        "gather",
+        "gather*",
+        "multline",
+        "multline*",
+    ];
+
+    let bytes = s.as_bytes();
+    let len = bytes.len();
+    let mut out = String::with_capacity(len + 32);
+    let mut i = 0usize;
+    let mut at_line_start = true;
+    let mut in_fence: Option<(u8, usize)> = None;
+    let mut in_display_dollar = false;
+
+    while i < len {
+        // Track fenced code blocks at line start.
+        if at_line_start {
+            let mut j = i;
+            while j < len && (bytes[j] == b' ' || bytes[j] == b'\t') {
+                j += 1;
+            }
+            if j < len && (bytes[j] == b'`' || bytes[j] == b'~') {
+                let fc = bytes[j];
+                let mut k = j;
+                while k < len && bytes[k] == fc {
+                    k += 1;
+                }
+                let flen = k - j;
+                if flen >= 3 {
+                    let line_end = s[i..].find('\n').map(|p| i + p).unwrap_or(len);
+                    let toggles = match in_fence {
+                        None => true,
+                        Some((oc, olen)) => oc == fc && flen >= olen && s[k..line_end].trim().is_empty(),
+                    };
+                    if toggles {
+                        in_fence = if in_fence.is_some() { None } else { Some((fc, flen)) };
+                        out.push_str(&s[i..line_end]);
+                        i = line_end;
+                        at_line_start = false;
+                        continue;
+                    }
+                }
+            }
+        }
+
+        if in_fence.is_some() {
+            let line_end = s[i..].find('\n').map(|p| i + p + 1).unwrap_or(len);
+            out.push_str(&s[i..line_end]);
+            at_line_start = line_end > i && bytes[line_end - 1] == b'\n';
+            i = line_end;
+            continue;
+        }
+
+        // Skip inline code spans `` `...` `` verbatim.
+        if bytes[i] == b'`' {
+            let start = i;
+            while i < len && bytes[i] == b'`' {
+                i += 1;
+            }
+            let tick_len = i - start;
+            let delim = &s[start..i];
+            if let Some(rel) = s[i..].find(delim) {
+                let end = i + rel + tick_len;
+                out.push_str(&s[start..end]);
+                at_line_start = false;
+                i = end;
+            } else {
+                out.push_str(delim);
+                at_line_start = false;
+            }
+            continue;
+        }
+
+        // Track existing `$$` display math blocks so we don't double-wrap `\begin{...}` inside them.
+        if i + 1 < len && bytes[i] == b'$' && bytes[i + 1] == b'$' {
+            in_display_dollar = !in_display_dollar;
+            out.push_str("$$");
+            i += 2;
+            at_line_start = false;
+            continue;
+        }
+
+        if !in_display_dollar && bytes[i] == b'\\' && i + 1 < len {
+            let next_b = bytes[i + 1];
+            // Display math: `\[ ... \]`
+            if next_b == b'[' {
+                let search_end = (i + 8192).min(len);
+                let mut bound = search_end;
+                while bound > i + 2 && !s.is_char_boundary(bound) {
+                    bound -= 1;
+                }
+                if let Some(rel) = s[i + 2..bound].find("\\]") {
+                    let inner = s[i + 2..i + 2 + rel].trim();
+                    if !inner.is_empty() {
+                        out.push_str("\n\n$$\n");
+                        out.push_str(inner);
+                        out.push_str("\n$$\n\n");
+                        i = i + 2 + rel + 2;
+                        at_line_start = false;
+                        continue;
+                    }
+                }
+            }
+            // Inline math: `\( ... \)` (must close within same paragraph, <= 1024 bytes)
+            if next_b == b'(' {
+                let search_end = (i + 1024).min(len);
+                let mut bound = search_end;
+                while bound > i + 2 && !s.is_char_boundary(bound) {
+                    bound -= 1;
+                }
+                let window = &s[i + 2..bound];
+                if let Some(rel) = window.find("\\)") {
+                    let raw_inner = &window[..rel];
+                    if !raw_inner.contains("\n\n") {
+                        let inner = raw_inner.trim();
+                        if !inner.is_empty() {
+                            out.push('$');
+                            out.push_str(inner);
+                            out.push('$');
+                            i = i + 2 + rel + 2;
+                            at_line_start = false;
+                            continue;
+                        }
+                    }
+                }
+            }
+            // Bare `\begin{align|aligned|equation|gather|multline}...\end{...}`
+            if s[i..].starts_with("\\begin{")
+                && let Some(close_brace) = s[i + 7..].find('}')
+            {
+                let env = &s[i + 7..i + 7 + close_brace];
+                if MATH_ENVS.contains(&env) {
+                    let end_tag = format!("\\end{{{env}}}");
+                    let search_start = i + 7 + close_brace + 1;
+                    let mut bound = (search_start + 8192).min(len);
+                    while bound > search_start && !s.is_char_boundary(bound) {
+                        bound -= 1;
+                    }
+                    if let Some(rel) = s[search_start..bound].find(&end_tag) {
+                        let full_end = search_start + rel + end_tag.len();
+                        out.push_str("\n\n$$\n");
+                        out.push_str(s[i..full_end].trim());
+                        out.push_str("\n$$\n\n");
+                        i = full_end;
+                        at_line_start = false;
+                        continue;
+                    }
+                }
+            }
+        }
+
+        let ch = s[i..].chars().next().unwrap();
+        out.push(ch);
+        at_line_start = ch == '\n';
+        i += ch.len_utf8();
+    }
+
+    out
 }

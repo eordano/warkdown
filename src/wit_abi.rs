@@ -16,7 +16,7 @@ use crate::page::{self, PageInput, RenderOptions};
 use crate::readability::{self, ReadabilityOptions};
 
 /// Guardrail against hostile allocations inside WASM linear memory (64 MiB).
-const MAX_WASM_ALLOC: usize = 64 * 1024 * 1024;
+const MAX_WASM_ALLOC: usize = 640 * 1024 * 1024;
 
 const WORD: usize = std::mem::size_of::<usize>();
 
@@ -187,6 +187,7 @@ pub unsafe extern "C" fn wit_extract_readability(
         char_threshold: 500,
         keep_low_confidence: check_readerable == 0,
         check_readerable: check_readerable != 0,
+        ..Default::default()
     };
     let ret = unsafe { (&raw mut RET_AREA.0).cast::<u8>() };
     match readability::extract(&html_str, &opts) {
@@ -245,6 +246,7 @@ pub unsafe extern "C" fn wit_extract_readability_html(
         char_threshold: 500,
         keep_low_confidence: check_readerable == 0,
         check_readerable: check_readerable != 0,
+        ..Default::default()
     };
     let ret = unsafe { (&raw mut RET_AREA.0).cast::<u8>() };
     let out = readability::extract(&html_str, &opts).map(|a| a.to_standalone_html());
@@ -302,6 +304,7 @@ pub unsafe extern "C" fn wit_render_page(
         fetched_at,
         max_bytes: max_b,
         use_readability: use_readability != 0,
+        ..Default::default()
     };
 
     let (markdown, meta) = page::render(&input, &opts);

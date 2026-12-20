@@ -45,6 +45,7 @@ fn default_opts() -> RenderOptions {
         fetched_at: "2026-10-29T10:00:00Z".to_string(),
         max_bytes: page::DEFAULT_MAX_BYTES,
         use_readability: false,
+        ..Default::default()
     }
 }
 
@@ -361,6 +362,7 @@ fn test_front_matter_escapes() {
         bytes: 0,
         raw_bytes: 0,
         estimated_tokens: 0,
+        limits_hit: Default::default(),
     };
     let text = page::front_matter(&meta);
     assert!(text.contains("title: \"a \\\"quoted\\\"\\ntitle\""));
@@ -410,6 +412,7 @@ fn test_readability_extracts_realistic_article() {
         char_threshold: 500,
         keep_low_confidence: true,
         check_readerable: false,
+        ..Default::default()
     };
     let art = readability::extract(blog_html, &opts).expect("should extract article");
     assert_eq!(art.title, "Zero-Dependency Parsing in Rust");

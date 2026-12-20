@@ -16,12 +16,14 @@ use rustls::pki_types::{CertificateDer, ServerName};
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 
 use warkdown::cli::{
-    self, normalize_url_input, parse_byte_size, parse_fetch_flag, prog_name, report_unknown_opt,
-    split_opt, take_val, write_output, write_page_dir,
+    self, normalize_url_input, parse_byte_size, parse_fetch_flag, parse_limit_flag, prog_name,
+    report_unknown_opt, split_opt, take_val, warn_limit_hits, write_output, write_page_dir,
 };
 use warkdown::fetch::{self, FetchOptions};
+use warkdown::html::ParseLimits;
 use warkdown::http_native::{self, ReadWrite, TlsConnector};
 use warkdown::json::JsonValue;
+use warkdown::markdown::DEFAULT_MAX_MD_DEPTH;
 use warkdown::page::{self, PageInput, RenderOptions, DEFAULT_MAX_BYTES, HEADROOM};
 
 const PROG: &str = "warkdown-standalone";
@@ -156,7 +158,16 @@ FETCH / PAGE OPTIONS (built-in pure-Rust HTTP/1.1 + rustls TLS + SOCKS5h + gzip)
   --front-matter                Include YAML front matter (in fetch/md modes)
   --json                        Emit JSON {{\"markdown\": ..., \"meta\": ...}} (in fetch/md modes)
   --no-readability              Disable readability pass
-  -q, --quiet                   Suppress non-error stderr messages"
+  -q, --quiet                   Suppress non-error stderr messages
+
+SAFETY LIMITS (all runtime-configurable; warnings print to stderr if hit):
+  --max-nodes N                 Max HTML DOM nodes (default: 2500000; accepts k/m suffixes)
+  --max-depth N                 Max HTML open-element nesting depth (default: 2560)
+  --max-attrs N                 Max attributes per HTML element (default: 1280)
+  --max-md-depth N              Max Markdown converter recursion depth (default: 384)
+  --max-fetch-bytes SIZE        Max raw HTTP response bytes to read (default: 80M)
+  --max-header-bytes SIZE       Max HTTP response header bytes (default: 640k)
+  --max-decompressed-bytes SIZE Max gunzip/deflate body bytes (default: 160M)"
     );
 }
 
@@ -164,6 +175,8 @@ fn run_http_command(args: &[String], stdout_only: bool) -> u8 {
     let mut positional: Vec<String> = Vec::new();
     let mut archive_url = String::new();
     let mut max_bytes = DEFAULT_MAX_BYTES;
+    let mut parse_limits = ParseLimits::default();
+    let mut max_md_depth = DEFAULT_MAX_MD_DEPTH;
     let mut use_readability = true;
     let mut emit_front_matter = !stdout_only;
     let mut emit_json = false;
@@ -179,6 +192,21 @@ fn run_http_command(args: &[String], stdout_only: bool) -> u8 {
         if let Some(res) =
             parse_fetch_flag(PROG, flag, inline, args, &mut i, &mut fetch_opts, true)
         {
+            if let Err(c) = res {
+                return c;
+            }
+            i += 1;
+            continue;
+        }
+        if let Some(res) = parse_limit_flag(
+            PROG,
+            flag,
+            inline,
+            args,
+            &mut i,
+            &mut parse_limits,
+            &mut max_md_depth,
+        ) {
             if let Err(c) = res {
                 return c;
             }
@@ -292,8 +320,11 @@ fn run_http_command(args: &[String], stdout_only: bool) -> u8 {
         fetched_at: fetch::utc_now_rfc3339(),
         max_bytes,
         use_readability,
+        parse_limits,
+        max_md_depth,
     };
     let (markdown_out, meta) = page::render(&fetched, &render_opts);
+    warn_limit_hits(PROG, meta.limits_hit, parse_limits, max_md_depth, quiet);
 
     if let Some(outdir) = outdir_opt {
         return write_page_dir(PROG, outdir, &fetched, &markdown_out, &meta, quiet);

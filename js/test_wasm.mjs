@@ -87,10 +87,33 @@ const jsonRendered = wk.renderPage('{"ok":true,"count":42}', {
 assert.equal(jsonRendered.meta.rendition, "json");
 assert.ok(jsonRendered.markdown.includes('```json\n{\n  "ok": true,\n  "count": 42\n}\n```'));
 
-// 6. Deep nesting inside real WASM stack (2,000 nested <div>s must not trap)
+// 6. Deep nesting inside real WASM stack (2,000 nested <div>s must not trap) + configurable runtime limits
 const deepHtml = "<div>".repeat(2000) + "<p>wasm deep leaf</p>" + "</div>".repeat(2000);
 const deepMd = wk.htmlToMarkdown(deepHtml, { readability: false, stripChrome: false });
 assert.ok(deepMd.includes("wasm deep leaf"));
+
+const limitedPage = wk.renderPage("<html><body>" + "<p>x</p>".repeat(40) + "</body></html>", {
+  url: "https://example.com/lim",
+  readability: false,
+  maxNodes: 15,
+});
+assert.deepEqual(limitedPage.meta.limits_hit, ["max_nodes"]);
+
+const unlimitedPage = wk.renderPage("<html><body>" + "<p>x</p>".repeat(40) + "</body></html>", {
+  url: "https://example.com/lim",
+  readability: false,
+  maxNodes: 500,
+});
+assert.equal(unlimitedPage.meta.limits_hit, undefined);
+
+const customMd = wk.htmlToMarkdown("<html><body><p>ok</p></body></html>", {
+  readability: false,
+  maxNodes: 100,
+  maxDepth: 64,
+  maxAttrs: 32,
+  maxMdDepth: 64,
+});
+assert.equal(customMd.trim(), "ok");
 
 // 7. Linear memory leak check: 150 iterations on a ~45 KiB HTML doc must not grow linear memory
 const para = "<p>Repeated realistic prose paragraph with <a href=\"/x\">relative link</a> and <code>inline_code()</code>, containing well over one hundred and forty characters so Mozilla Readability scoring engages cleanly on every iteration while verifying zero linear-memory leaks in WebAssembly.</p>\n";

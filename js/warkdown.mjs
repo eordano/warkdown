@@ -71,8 +71,31 @@ export async function loadWarkdown(source) {
     return str;
   }
 
+  function hasLimitOptions(options) {
+    return (
+      options.maxNodes !== undefined ||
+      options.max_nodes !== undefined ||
+      options.maxDepth !== undefined ||
+      options.max_depth !== undefined ||
+      options.maxAttrs !== undefined ||
+      options.max_attrs !== undefined ||
+      options.maxMdDepth !== undefined ||
+      options.max_md_depth !== undefined
+    );
+  }
+
   return {
     htmlToMarkdown(html, options = {}) {
+      const htmlBytes = toBytes(html);
+      if (hasLimitOptions(options) && exports.warkdown_html_to_markdown_json) {
+        const optsBytes = encoder.encode(JSON.stringify(options));
+        withBytes(htmlBytes, (hp, hl) =>
+          withBytes(optsBytes, (op, ol) => {
+            exports.warkdown_html_to_markdown_json(hp, hl, op, ol);
+          })
+        );
+        return readResultString();
+      }
       const {
         baseUrl = "",
         readability = true,
@@ -83,7 +106,6 @@ export async function loadWarkdown(source) {
         (readability ? 1 : 0) |
         (stripChrome ? 2 : 0) |
         (addTitle ? 4 : 0);
-      const htmlBytes = toBytes(html);
       const baseBytes = toBytes(baseUrl);
       withBytes(htmlBytes, (hp, hl) =>
         withBytes(baseBytes, (bp, bl) => {
@@ -94,8 +116,17 @@ export async function loadWarkdown(source) {
     },
 
     extractReadability(html, options = {}) {
-      const { baseUrl = "", keepClasses = false } = options;
       const htmlBytes = toBytes(html);
+      if (hasLimitOptions(options) && exports.warkdown_readability_opts_json) {
+        const optsBytes = encoder.encode(JSON.stringify(options));
+        withBytes(htmlBytes, (hp, hl) =>
+          withBytes(optsBytes, (op, ol) => {
+            exports.warkdown_readability_opts_json(hp, hl, op, ol, 0);
+          })
+        );
+        return JSON.parse(readResultString());
+      }
+      const { baseUrl = "", keepClasses = false } = options;
       const baseBytes = toBytes(baseUrl);
       withBytes(htmlBytes, (hp, hl) =>
         withBytes(baseBytes, (bp, bl) => {
@@ -106,8 +137,17 @@ export async function loadWarkdown(source) {
     },
 
     extractReadabilityHtml(html, options = {}) {
-      const { baseUrl = "", keepClasses = false } = options;
       const htmlBytes = toBytes(html);
+      if (hasLimitOptions(options) && exports.warkdown_readability_opts_json) {
+        const optsBytes = encoder.encode(JSON.stringify(options));
+        withBytes(htmlBytes, (hp, hl) =>
+          withBytes(optsBytes, (op, ol) => {
+            exports.warkdown_readability_opts_json(hp, hl, op, ol, 1);
+          })
+        );
+        return readResultString();
+      }
+      const { baseUrl = "", keepClasses = false } = options;
       const baseBytes = toBytes(baseUrl);
       withBytes(htmlBytes, (hp, hl) =>
         withBytes(baseBytes, (bp, bl) => {

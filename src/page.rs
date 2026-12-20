@@ -121,6 +121,8 @@ pub struct RenderOptions {
     pub fetched_at: String,
     pub max_bytes: usize,
     pub use_readability: bool,
+    pub parse_limits: html::ParseLimits,
+    pub max_md_depth: usize,
 }
 
 impl Default for RenderOptions {
@@ -130,6 +132,8 @@ impl Default for RenderOptions {
             fetched_at: String::new(),
             max_bytes: DEFAULT_MAX_BYTES,
             use_readability: true,
+            parse_limits: html::ParseLimits::default(),
+            max_md_depth: markdown::DEFAULT_MAX_MD_DEPTH,
         }
     }
 }
@@ -150,6 +154,7 @@ pub struct PageMeta {
     pub bytes: usize,
     pub raw_bytes: usize,
     pub estimated_tokens: usize,
+    pub limits_hit: crate::dom::LimitHits,
 }
 
 /// Fast zero-dep LLM token count estimate (matching ~4 chars/token heuristic).
@@ -180,7 +185,7 @@ pub fn estimate_tokens(text: &str) -> usize {
 
 impl PageMeta {
     pub fn to_json_value(&self) -> JsonValue {
-        JsonValue::Object(vec![
+        let mut fields = vec![
             ("title".to_string(), JsonValue::String(self.title.clone())),
             ("source".to_string(), JsonValue::String(self.source.clone())),
             (
@@ -225,7 +230,20 @@ impl PageMeta {
                 "estimated_tokens".to_string(),
                 JsonValue::Number(self.estimated_tokens.to_string()),
             ),
-        ])
+        ];
+        if self.limits_hit.any() {
+            fields.push((
+                "limits_hit".to_string(),
+                JsonValue::Array(
+                    self.limits_hit
+                        .names()
+                        .into_iter()
+                        .map(|s| JsonValue::String(s.to_string()))
+                        .collect(),
+                ),
+            ));
+        }
+        JsonValue::Object(fields)
     }
 }
 
@@ -282,32 +300,33 @@ pub fn classify(content_type: &str, url_str: &str, body: &[u8]) -> ContentKind {
 /// Render HTML to `(markdown_body, title, rendition_name)` with single-pass DOM parsing
 /// (zero redundant HTML serialization/re-parsing or DOM cloning when built-in readability wins).
 pub fn html_body(html_str: &str, base: &str, use_readability: bool) -> (String, String, String) {
-    let mut doc = html::parse(html_str);
-    let mut resolved_base = base.to_string();
-    if doc.has_base
-        && let Some(base_el) = doc.find_first_atom(doc.root, Atom::BASE)
-        && let Some(href) = doc.attr_atom(base_el, Atom::HREF)
-    {
-        let trimmed = href.trim();
-        if !trimmed.is_empty() {
-            resolved_base = url::resolve(&resolved_base, trimmed);
-        }
-    }
+    let (md, title, rendition, _) = html_body_with_limits(
+        html_str,
+        base,
+        use_readability,
+        html::ParseLimits::default(),
+        markdown::DEFAULT_MAX_MD_DEPTH,
+    );
+    (md, title, rendition)
+}
+
+/// Render HTML to `(markdown_body, title, rendition_name, limits_hit)` using custom parser and
+/// Markdown depth limits.
+pub fn html_body_with_limits(
+    html_str: &str,
+    base: &str,
+    use_readability: bool,
+    parse_limits: html::ParseLimits,
+    max_md_depth: usize,
+) -> (String, String, String, crate::dom::LimitHits) {
+    let mut doc = html::parse_with_limits(html_str, parse_limits);
+    let mut hits = doc.limits_hit;
+    let resolved_base = clean::resolve_base_url(&doc, base);
 
     let title = clean::page_title(&doc);
 
-    // Run Readability by moving `doc` directly into Pass 1 (zero Document::clone() on the
-    // common path!). Only re-parse `html_str` in the rare fallback case where Readability
-    // returns empty or keeps < 50% of the uncleaned reference text.
     if use_readability && readability::is_probably_readerable(&doc) {
-        let raw_main = doc
-            .find_first_atom(doc.root, Atom::MAIN)
-            .or_else(|| doc.find_first_by_attr(doc.root, "role", "main"));
-        let raw_ref = raw_main
-            .filter(|&m| doc.has_non_whitespace_text(m))
-            .or_else(|| doc.find_first_atom(doc.root, Atom::BODY))
-            .unwrap_or(doc.root);
-        let raw_ref_len = doc.normalized_text_len(raw_ref);
+        let body_upper = doc.body_text_upper_bound;
 
         let ropts = ReadabilityOptions {
             base_url: resolved_base.clone(),
@@ -315,10 +334,12 @@ pub fn html_body(html_str: &str, base: &str, use_readability: bool) -> (String, 
             char_threshold: 500,
             keep_low_confidence: true,
             check_readerable: false,
+            parse_limits,
         };
         if let Some((mut art_doc, art_root, art_title, rd_len)) =
             readability::extract_article_doc_owned(doc, html_str, &ropts)
         {
+            hits.merge(art_doc.limits_hit);
             let removed = clean::clean_root(&mut art_doc, art_root, &resolved_base, false);
             let art_len = if removed {
                 art_doc.normalized_text_len(art_root)
@@ -326,22 +347,25 @@ pub fn html_body(html_str: &str, base: &str, use_readability: bool) -> (String, 
                 rd_len
             };
             if art_len > 0 {
-                if (art_len as f64) >= 0.5 * (raw_ref_len as f64) {
-                    let md = markdown::convert(&art_doc, art_root);
+                if (art_len as f64) >= 0.5 * (body_upper as f64) {
+                    let (md, md_hit) =
+                        markdown::convert_with_report(&art_doc, art_root, max_md_depth);
+                    hits.max_md_depth |= md_hit;
                     let chosen_title = if !art_title.is_empty() {
                         art_title
                     } else {
                         title
                     };
-                    return (md, chosen_title, "readability".to_string());
+                    return (md, chosen_title, "readability".to_string(), hits);
                 }
 
-                let mut fallback = html::parse(html_str);
+                let mut fallback = html::parse_with_limits(html_str, parse_limits);
+                hits.merge(fallback.limits_hit);
                 clean::clean(&mut fallback, &resolved_base, true);
                 let main = fallback
                     .find_first_atom(fallback.root, Atom::MAIN)
                     .or_else(|| fallback.find_first_by_attr(fallback.root, "role", "main"));
-                let body_el = fallback.find_first_atom(fallback.root, Atom::BODY);
+                let body_el = fallback.find_html_body();
                 let use_main = main
                     .map(|m| fallback.has_non_whitespace_text(m))
                     .unwrap_or(false);
@@ -352,27 +376,32 @@ pub fn html_body(html_str: &str, base: &str, use_readability: bool) -> (String, 
                 };
                 let reference_len = fallback.normalized_text_len(reference);
                 if (art_len as f64) >= 0.5 * (reference_len as f64) {
-                    let md = markdown::convert(&art_doc, art_root);
+                    let (md, md_hit) =
+                        markdown::convert_with_report(&art_doc, art_root, max_md_depth);
+                    hits.max_md_depth |= md_hit;
                     let chosen_title = if !art_title.is_empty() {
                         art_title
                     } else {
                         title
                     };
-                    return (md, chosen_title, "readability".to_string());
+                    return (md, chosen_title, "readability".to_string(), hits);
                 }
-                let md = markdown::convert(&fallback, reference);
+                let (md, md_hit) =
+                    markdown::convert_with_report(&fallback, reference, max_md_depth);
+                hits.max_md_depth |= md_hit;
                 let rendition = if use_main { "main" } else { "page" };
-                return (md, title, rendition.to_string());
+                return (md, title, rendition.to_string(), hits);
             }
         }
-        doc = html::parse(html_str);
+        doc = html::parse_with_limits(html_str, parse_limits);
+        hits.merge(doc.limits_hit);
     }
 
     clean::clean(&mut doc, &resolved_base, true);
     let main = doc
         .find_first_atom(doc.root, Atom::MAIN)
         .or_else(|| doc.find_first_by_attr(doc.root, "role", "main"));
-    let body_el = doc.find_first_atom(doc.root, Atom::BODY);
+    let body_el = doc.find_html_body();
     let use_main = main
         .map(|m| doc.normalized_text_len(m) > 0)
         .unwrap_or(false);
@@ -382,9 +411,10 @@ pub fn html_body(html_str: &str, base: &str, use_readability: bool) -> (String, 
         body_el.unwrap_or(doc.root)
     };
 
-    let md = markdown::convert(&doc, reference);
+    let (md, md_hit) = markdown::convert_with_report(&doc, reference, max_md_depth);
+    hits.max_md_depth |= md_hit;
     let rendition = if use_main { "main" } else { "page" };
-    (md, title, rendition.to_string())
+    (md, title, rendition.to_string(), hits)
 }
 
 /// Render HTML using a pluggable readability extractor (handy for tests and custom overrides).
@@ -397,14 +427,7 @@ where
     F: FnOnce(&str, &str) -> Option<(String, String)>,
 {
     let mut doc = html::parse(html_str);
-    let mut resolved_base = base.to_string();
-    if let Some(base_el) = doc.find_first_tag(doc.root, "base")
-        && let Some(href) = doc.attr(base_el, "href") {
-            let trimmed = href.trim();
-            if !trimmed.is_empty() {
-                resolved_base = url::resolve(&resolved_base, trimmed);
-            }
-        }
+    let resolved_base = clean::resolve_base_url(&doc, base);
 
     let title = clean::page_title(&doc);
     clean::clean(&mut doc, &resolved_base, true);
@@ -412,7 +435,7 @@ where
     let main = doc
         .find_first_tag(doc.root, "main")
         .or_else(|| doc.find_first_by_attr(doc.root, "role", "main"));
-    let body_el = doc.find_first_tag(doc.root, "body");
+    let body_el = doc.find_html_body();
     let use_main = main
         .map(|m| doc.normalized_text_len(m) > 0)
         .unwrap_or(false);
@@ -486,26 +509,27 @@ fn contains_script_tag(html_str: &str) -> bool {
 }
 
 fn first_line_matches_h1_title(body: &str, title: &str) -> bool {
-    let first_line = body.split('\n').next().unwrap_or("");
-    let Some(rest) = first_line.strip_prefix('#') else {
-        return false;
-    };
-    if !rest.starts_with(char::is_whitespace) {
-        return false;
-    }
-    let h1 = rest.trim();
-    if h1.eq_ignore_ascii_case(title) {
-        return true;
-    }
-    if !h1.is_empty() {
-        for sep in [" | ", " - ", " — ", " – ", " :: ", " » "] {
-            for idx in [title.find(sep), title.rfind(sep)].into_iter().flatten() {
-                let prefix = title[..idx].trim();
-                let suffix = title[idx + sep.len()..].trim();
-                if h1.eq_ignore_ascii_case(prefix) || h1.eq_ignore_ascii_case(suffix) {
-                    return true;
-                }
+    let mut seen_non_empty = 0usize;
+    for line in body.lines() {
+        let t = line.trim();
+        if t.is_empty() {
+            continue;
+        }
+        seen_non_empty += 1;
+        if let Some(rest) = t.strip_prefix('#')
+            && rest.starts_with(char::is_whitespace)
+        {
+            if readability::heading_duplicates_title(rest.trim(), title) {
+                return true;
             }
+            if seen_non_empty == 1 {
+                return false;
+            }
+        } else if t.len() >= 180 && !t.starts_with("![") && !t.starts_with('[') {
+            return false;
+        }
+        if seen_non_empty >= 12 {
+            break;
         }
     }
     false
@@ -559,20 +583,41 @@ where
     };
     let kind = classify(&page.content_type, final_url, &page.body);
     let mut title = String::new();
+    let mut limits_hit = crate::dom::LimitHits::default();
     let (mut body, mut rendition) = match kind {
         ContentKind::Html => {
             let html_cow = encoding::decode_cow(&page.body, &page.content_type, true);
             let html_str: &str = &html_cow;
             let (mut b, mut t, mut r) = match &readable_override {
                 Some(hook) => html_body_with_extractor(html_str, final_url, hook),
-                None => html_body(html_str, final_url, opts.use_readability),
+                None => {
+                    let (b0, t0, r0, h0) = html_body_with_limits(
+                        html_str,
+                        final_url,
+                        opts.use_readability,
+                        opts.parse_limits,
+                        opts.max_md_depth,
+                    );
+                    limits_hit.merge(h0);
+                    (b0, t0, r0)
+                }
             };
             if let Some(rr) = rerender
                 && b.trim().len() < 200 && contains_script_tag(html_str)
                     && let Some(dom) = rr(final_url) {
                         let (b2, t2, r2) = match &readable_override {
                             Some(hook) => html_body_with_extractor(&dom, final_url, hook),
-                            None => html_body(&dom, final_url, opts.use_readability),
+                            None => {
+                                let (b0, t0, r0, h0) = html_body_with_limits(
+                                    &dom,
+                                    final_url,
+                                    opts.use_readability,
+                                    opts.parse_limits,
+                                    opts.max_md_depth,
+                                );
+                                limits_hit.merge(h0);
+                                (b0, t0, r0)
+                            }
                         };
                         b = b2;
                         if !t2.is_empty() {
@@ -619,10 +664,7 @@ where
         }
     };
 
-    body = markdown::tidy(&body);
     title = clean::truncate_chars(&collapse_whitespace(&title), 300);
-    let prepend_h1 = !title.is_empty() && !first_line_matches_h1_title(&body, &title);
-    let h1_prefix_len = if prepend_h1 { title.len() + 4 } else { 0 };
 
     let ct_clean = page
         .content_type
@@ -633,6 +675,53 @@ where
         .to_string();
 
     let body_limit = opts.max_bytes.saturating_sub(HEADROOM);
+    let direct_tidy_fits =
+        body.len() + title.len() + 5 <= body_limit && !body.contains("[](");
+
+    if direct_tidy_fits {
+        let prepend_h1 = !title.is_empty() && !first_line_matches_h1_title(&body, &title);
+        let mut meta = PageMeta {
+            title,
+            source: page.url.clone(),
+            final_url: if final_url != page.url {
+                final_url.to_string()
+            } else {
+                String::new()
+            },
+            fetched_at: opts.fetched_at.clone(),
+            http_status: page.status,
+            content_type: ct_clean,
+            archive: opts.archive_url.clone(),
+            rendition: std::mem::take(&mut rendition),
+            truncated: page.clipped,
+            source_clipped: page.clipped,
+            kind,
+            bytes: 0,
+            raw_bytes: page.body.len(),
+            estimated_tokens: 0,
+            limits_hit,
+        };
+        let fm = front_matter(&meta);
+        let body_start = fm.len();
+        let mut markdown_out = String::with_capacity(
+            fm.len() + if prepend_h1 { meta.title.len() + 4 } else { 0 } + body.len() + 1,
+        );
+        markdown_out.push_str(&fm);
+        if prepend_h1 {
+            markdown_out.push_str("# ");
+            markdown_out.push_str(&meta.title);
+            markdown_out.push_str("\n\n");
+        }
+        markdown::tidy_into(&body, &mut markdown_out);
+        meta.bytes = markdown_out.len();
+        meta.estimated_tokens = estimate_tokens(&markdown_out[body_start..]);
+        return (markdown_out, meta);
+    }
+
+    body = markdown::tidy(&body);
+    let prepend_h1 = !title.is_empty() && !first_line_matches_h1_title(&body, &title);
+    let h1_prefix_len = if prepend_h1 { title.len() + 4 } else { 0 };
+
     let (bounded_body, cut, needs_h1_prefix) = if h1_prefix_len + body.len() <= body_limit {
         (body, false, prepend_h1)
     } else if prepend_h1 {
@@ -667,6 +756,7 @@ where
         bytes: 0,
         raw_bytes: page.body.len(),
         estimated_tokens: 0,
+        limits_hit,
     };
 
     let fm = front_matter(&meta);
