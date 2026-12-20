@@ -4,6 +4,8 @@ A single-binary HTML-to-Markdown converter and main-content extractor written in
 
 Live playground: **https://eordano.github.io/warkdown/**
 
+https://github.com/user-attachments/assets/5bc5ff8b-8b96-406e-a060-ddb946d494ae
+
 ```sh
 # Fetch a URL or pipe HTML from stdin
 warkdown https://example.com
