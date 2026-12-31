@@ -28,7 +28,24 @@
       packages = forAllSystems (
         { pkgs, ... }:
         let
-          warkdown = pkgs.callPackage ./. { };
+          # Work around nixpkgs wasmtime postInstall header-copy failure; warkdown only uses the CLI.
+          wasmtime = pkgs.wasmtime.overrideAttrs (old: {
+            cargoBuildFlags = [
+              "--package"
+              "wasmtime-cli"
+            ];
+            doCheck = false;
+            postInstall =
+              builtins.replaceStrings
+                [
+                  "cp -r target/${pkgs.stdenv.hostPlatform.rust.cargoShortTarget}/release/build/wasmtime-c-api-impl-*/out/include $dev/include"
+                ]
+                [
+                  "mkdir -p $dev/include $lib"
+                ]
+                old.postInstall;
+          });
+          warkdown = pkgs.callPackage ./. { inherit wasmtime; };
           standalone = pkgs.callPackage ./standalone { };
         in
         {
@@ -37,6 +54,8 @@
           warkdown-standalone = standalone;
           wasm = warkdown.wasm;
           warkdown-wasm = warkdown.wasm;
+          wasm-core = warkdown.wasmCore;
+          warkdown-wasm-core = warkdown.wasmCore;
           site = warkdown.site;
           warkdown-site = warkdown.site;
           harness = warkdown.harness;
@@ -102,8 +121,23 @@
               pkgs.lld
               pkgs.binaryen
               pkgs.wasm-tools
-              pkgs.wasmtime
-              pkgs.nodejs
+              (pkgs.wasmtime.overrideAttrs (old: {
+                cargoBuildFlags = [
+                  "--package"
+                  "wasmtime-cli"
+                ];
+                doCheck = false;
+                postInstall =
+                  builtins.replaceStrings
+                    [
+                      "cp -r target/${pkgs.stdenv.hostPlatform.rust.cargoShortTarget}/release/build/wasmtime-c-api-impl-*/out/include $dev/include"
+                    ]
+                    [
+                      "mkdir -p $dev/include $lib"
+                    ]
+                    old.postInstall;
+              }))
+              pkgs.nodejs_26
             ];
           };
         }

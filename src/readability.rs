@@ -3,8 +3,8 @@
 
 use crate::dom::{
     ascii_contains_ignore_case, collapse_whitespace, count_text_len_only, count_text_stats,
-    count_text_stats_and_local, escape_html_attr, escape_html_text, style_has_decl, Atom,
-    Document, NodeId, NodeKind, SmallStack, NO_ATTR,
+    count_text_stats_and_local, escape_html_attr, escape_html_text, Atom, Document, NodeId,
+    NodeKind, SmallStack, NO_ATTR,
 };
 use crate::html;
 use crate::json::{self, JsonValue};
@@ -348,10 +348,9 @@ fn grab_attrs_drop(doc: &Document, first_attr: u32, check_unlikely: bool) -> boo
         let entry = doc.attrs[cur as usize];
         match entry.key {
             Atom::HIDDEN => return true,
-            Atom::ARIA_HIDDEN if doc.span_str(entry.val) == "true" => return true,
+            Atom::ARIA_HIDDEN if doc.span_str(entry.val).trim().eq_ignore_ascii_case("true") => return true,
             Atom::STYLE => {
-                let s = doc.span_str(entry.val);
-                if style_has_decl(s, "display:none") || style_has_decl(s, "visibility:hidden") {
+                if crate::dom::style_hides_element(doc.span_str(entry.val)) {
                     return true;
                 }
             }
@@ -1052,10 +1051,9 @@ fn is_probably_visible(doc: &Document, id: NodeId) -> bool {
         let entry = doc.attrs[cur as usize];
         match entry.key {
             Atom::HIDDEN => return false,
-            Atom::ARIA_HIDDEN if doc.span_str(entry.val) == "true" => return false,
+            Atom::ARIA_HIDDEN if doc.span_str(entry.val).trim().eq_ignore_ascii_case("true") => return false,
             Atom::STYLE => {
-                let s = doc.span_str(entry.val);
-                if style_has_decl(s, "display:none") || style_has_decl(s, "visibility:hidden") {
+                if crate::dom::style_hides_element(doc.span_str(entry.val)) {
                     return false;
                 }
             }

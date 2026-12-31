@@ -1,6 +1,7 @@
 {
   lib,
   rustPlatform,
+  craneLib ? null,
 }:
 
 let
@@ -18,15 +19,6 @@ let
       ./tests
     ];
   };
-in
-rustPlatform.buildRustPackage {
-  pname = manifest.package.name;
-  version = manifest.package.version;
-  inherit src;
-
-  sourceRoot = "${src.name}/standalone";
-
-  cargoLock.lockFile = ./Cargo.lock;
 
   postInstall = ''
     ln -s warkdown-standalone "$out/bin/warkdown"
@@ -39,4 +31,46 @@ rustPlatform.buildRustPackage {
     license = lib.licenses.mit;
     mainProgram = "warkdown-standalone";
   };
-}
+in
+if craneLib == null then
+  rustPlatform.buildRustPackage {
+    pname = manifest.package.name;
+    version = manifest.package.version;
+    inherit src postInstall meta;
+
+    sourceRoot = "${src.name}/standalone";
+
+    cargoLock.lockFile = ./Cargo.lock;
+  }
+else
+  let
+    commonArgs = {
+      pname = manifest.package.name;
+      version = manifest.package.version;
+      cargoToml = ./Cargo.toml;
+      cargoLock = ./Cargo.lock;
+      strictDeps = true;
+      postUnpack = ''sourceRoot="$sourceRoot/standalone"'';
+    };
+    dummySrc = craneLib.mkDummySrc {
+      inherit src;
+      cargoLock = ./Cargo.lock;
+    };
+    cargoArtifacts = craneLib.buildDepsOnly (
+      commonArgs
+      // {
+        inherit dummySrc;
+      }
+    );
+  in
+  craneLib.buildPackage (
+    commonArgs
+    // {
+      inherit
+        src
+        cargoArtifacts
+        postInstall
+        meta
+        ;
+    }
+  )

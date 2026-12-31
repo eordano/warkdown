@@ -246,3 +246,41 @@ fn runtime_configurable_limits_report_hits_and_allow_raising() {
         "expected actionable --max-nodes warning on stderr, got: {stderr}"
     );
 }
+
+#[test]
+fn strips_hidden_prompt_injection_styles_and_preserves_visible_styles() {
+    let html = concat!(
+        "<html><body><article><h1>Real Title</h1>",
+        "<!-- hidden comment payload -->",
+        "<p>Visible lead paragraph with real content.</p>",
+        "<div style=\"display: none\">hidden-display</div>",
+        "<div style=\"visibility: hidden !important\">hidden-visibility</div>",
+        "<span style=\"opacity: 0; font-size: 0px\">hidden-opacity-font</span>",
+        "<span style=\"opacity: 0.00\">hidden-opacity-float</span>",
+        "<span style=\"font-size: 0rem\">hidden-font-rem</span>",
+        "<span style=\"color: transparent\">hidden-transparent</span>",
+        "<p style=\"text-indent: -9999px\">hidden-indent</p>",
+        "<p hidden>hidden-attr</p>",
+        "<p aria-hidden=\" TRUE \">hidden-aria</p>",
+        "<p style=\"opacity: 0.5; font-size: 0.9em; text-indent: -12px\">Visible translucent caption.</p>",
+        "</article></body></html>"
+    );
+    let md = warkdown::html_to_markdown(html, "https://example.com", true, true, false);
+    assert!(md.contains("Real Title"), "got: {md}");
+    assert!(md.contains("Visible lead paragraph"), "got: {md}");
+    assert!(md.contains("Visible translucent caption"), "got: {md}");
+    for secret in [
+        "hidden comment payload",
+        "hidden-display",
+        "hidden-visibility",
+        "hidden-opacity-font",
+        "hidden-opacity-float",
+        "hidden-font-rem",
+        "hidden-transparent",
+        "hidden-indent",
+        "hidden-attr",
+        "hidden-aria",
+    ] {
+        assert!(!md.contains(secret), "leaked {secret} in: {md}");
+    }
+}

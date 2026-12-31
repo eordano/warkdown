@@ -7,7 +7,7 @@
   binaryen,
   wasm-tools,
   wasmtime,
-  nodejs,
+  nodejs_26,
   python3,
   readability-cli,
   curl,
@@ -17,22 +17,86 @@
 let
   manifest = builtins.fromTOML (builtins.readFile ./Cargo.toml);
 
-  src = lib.fileset.toSource {
+  nativeSrc = lib.fileset.toSource {
     root = ./.;
     fileset = lib.fileset.unions [
       ./Cargo.toml
       ./Cargo.lock
       ./src
-      ./tests
-      ./js
-      ./wit
     ];
+  };
+
+  nativeTestSrc = lib.fileset.toSource {
+    root = ./.;
+    fileset = lib.fileset.unions [
+      ./Cargo.toml
+      ./Cargo.lock
+      ./src
+      (lib.fileset.fileFilter (f: f.hasExt "rs") ./tests)
+    ];
+  };
+
+  wasmSrc = lib.fileset.toSource {
+    root = ./.;
+    fileset = lib.fileset.unions [
+      ./Cargo.toml
+      ./Cargo.lock
+      ./src
+      ./wit
+      ./js
+    ];
+  };
+
+  wasmCore = stdenv.mkDerivation {
+    pname = "${manifest.package.name}-wasm-core";
+    version = manifest.package.version;
+    src = wasmSrc;
+
+    nativeBuildInputs = [
+      cargo
+      rustc
+      lld
+    ];
+
+    nativeCheckInputs = [
+      nodejs_26
+    ];
+
+    doCheck = true;
+
+    buildPhase = ''
+      runHook preBuild
+      export HOME="$TMPDIR"
+      cargo build --offline --release --lib --target wasm32-unknown-unknown
+      cp target/wasm32-unknown-unknown/release/warkdown.wasm warkdown.wasm
+      runHook postBuild
+    '';
+
+    checkPhase = ''
+      runHook preCheck
+      WARKDOWN_WASM="$PWD/warkdown.wasm" node js/test_wasm.mjs
+      runHook postCheck
+    '';
+
+    installPhase = ''
+      runHook preInstall
+      install -Dm444 warkdown.wasm "$out/warkdown.wasm"
+      install -Dm444 js/warkdown.mjs "$out/warkdown.mjs"
+      install -Dm444 js/warkdown.d.mts "$out/warkdown.d.mts"
+      install -Dm444 js/package.json "$out/package.json"
+      runHook postInstall
+    '';
+
+    meta = {
+      description = "Zero-dependency HTML -> Readability -> Markdown core WASM module (opt-level=3)";
+      license = lib.licenses.mit;
+    };
   };
 
   wasm = stdenv.mkDerivation {
     pname = "${manifest.package.name}-wasm";
     version = manifest.package.version;
-    inherit src;
+    src = wasmSrc;
 
     nativeBuildInputs = [
       cargo
@@ -43,9 +107,7 @@ let
     ];
 
     nativeCheckInputs = [
-      nodejs
-      wasmtime
-      python3
+      nodejs_26
     ];
 
     doCheck = true;
@@ -65,7 +127,6 @@ let
     checkPhase = ''
       runHook preCheck
       WARKDOWN_WASM="$PWD/warkdown.wasm" node js/test_wasm.mjs
-      bash tests/test_wit_component.sh "$PWD/warkdown.component.wasm"
       runHook postCheck
     '';
 
@@ -82,6 +143,22 @@ let
       install -Dm444 wit/warkdown.wit "$out/wit/warkdown.wit"
       runHook postInstall
     '';
+
+    passthru.tests.witComponent = stdenv.mkDerivation {
+      pname = "${manifest.package.name}-wit-component-test";
+      version = manifest.package.version;
+      dontUnpack = true;
+      nativeBuildInputs = [
+        wasmtime
+        python3
+      ];
+      buildPhase = ''
+        bash ${./tests/test_wit_component.sh} "${wasm}/warkdown.component.wasm"
+      '';
+      installPhase = ''
+        touch "$out"
+      '';
+    };
 
     meta = {
       description = "Zero-dependency HTML -> Readability -> Markdown core WASM + WIT Component module";
@@ -139,7 +216,7 @@ let
   native = stdenv.mkDerivation {
     pname = manifest.package.name;
     version = manifest.package.version;
-    inherit src;
+    src = nativeSrc;
 
     nativeBuildInputs = [
       cargo
@@ -171,7 +248,21 @@ let
     '';
 
     passthru = {
-      inherit wasm harness site;
+      inherit
+        wasm
+        wasmCore
+        harness
+        site
+        ;
+      tests = {
+        integration = native.overrideAttrs (_: {
+          pname = "${manifest.package.name}-integration-tests";
+          src = nativeTestSrc;
+          buildPhase = ":";
+          installPhase = ''touch "$out"'';
+        });
+        witComponent = wasm.tests.witComponent;
+      };
     };
 
     meta = {
@@ -186,14 +277,14 @@ let
     runtimeInputs = [
       harnessPython
       readability-cli
-      nodejs
+      nodejs_26
       curl
     ];
     text = ''
       export WARKDOWN_BIN="${native}/bin/warkdown"
       export WARKDOWN_WASM="${wasm}/warkdown.wasm"
       export READABLE_BIN="${readability-cli}/bin/readable"
-      export NODE_BIN="${nodejs}/bin/node"
+      export NODE_BIN="${nodejs_26}/bin/node"
       exec ${harnessPython}/bin/python3 "${harnessSrc}/harness/compare.py" "$@"
     '';
   };

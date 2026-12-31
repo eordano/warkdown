@@ -1,7 +1,7 @@
 //! DOM cleaning and page title extraction (zero per-node String churn).
 
 use crate::dom::{
-    ascii_contains_ignore_case, collapse_whitespace, style_has_decl, Atom, Document, NodeId,
+    ascii_contains_ignore_case, collapse_whitespace, style_hides_element, Atom, Document, NodeId,
     NodeKind, NO_ATTR,
 };
 use crate::standardize;
@@ -510,11 +510,11 @@ pub fn clean_root(doc: &mut Document, root: NodeId, base: &str, chrome: bool) ->
                         drop = true;
                         break;
                     }
-                    Atom::ARIA_HIDDEN if doc.span_str(entry.val) == "true" => {
+                    Atom::ARIA_HIDDEN if doc.span_str(entry.val).trim().eq_ignore_ascii_case("true") => {
                         drop = true;
                         break;
                     }
-                    Atom::STYLE if style_has_decl(doc.span_str(entry.val), "display:none") => {
+                    Atom::STYLE if style_hides_element(doc.span_str(entry.val)) => {
                         drop = true;
                         break;
                     }

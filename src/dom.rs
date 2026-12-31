@@ -2051,6 +2051,83 @@ pub fn style_has_decl(style: &str, needle_compact_lower: &str) -> bool {
     false
 }
 
+#[inline]
+fn is_css_zero_number(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.is_empty() {
+        return false;
+    }
+    let mut saw_digit = false;
+    let mut saw_dot = false;
+    for &ch in b {
+        match ch {
+            b'0' => saw_digit = true,
+            b'.' if !saw_dot => saw_dot = true,
+            _ => return false,
+        }
+    }
+    saw_digit
+}
+
+#[inline]
+fn is_css_zero_length(s: &str) -> bool {
+    let s = s.trim();
+    if is_css_zero_number(s) {
+        return true;
+    }
+    for unit in ["rem", "px", "pt", "em", "%"] {
+        if s.len() > unit.len() && s[s.len() - unit.len()..].eq_ignore_ascii_case(unit) {
+            return is_css_zero_number(s[..s.len() - unit.len()].trim_end());
+        }
+    }
+    false
+}
+
+/// Zero-allocation inline CSS check for visually hidden / prompt-injection-smuggling styles:
+/// `display:none`, `visibility:hidden`, `opacity:0`, `font-size:0`, `color:transparent`,
+/// and large negative `text-indent` (`-100` or more).
+pub fn style_hides_element(style: &str) -> bool {
+    for decl in style.split(';') {
+        let Some((prop, raw_val)) = decl.split_once(':') else {
+            continue;
+        };
+        let prop = prop.trim();
+        let mut val = raw_val.trim();
+        if val.len() >= 10 && val[val.len() - 10..].eq_ignore_ascii_case("!important") {
+            val = val[..val.len() - 10].trim_end();
+        }
+        if prop.eq_ignore_ascii_case("display") {
+            if val.eq_ignore_ascii_case("none") {
+                return true;
+            }
+        } else if prop.eq_ignore_ascii_case("visibility") {
+            if val.eq_ignore_ascii_case("hidden") {
+                return true;
+            }
+        } else if prop.eq_ignore_ascii_case("color") {
+            if val.eq_ignore_ascii_case("transparent") {
+                return true;
+            }
+        } else if prop.eq_ignore_ascii_case("opacity") {
+            if is_css_zero_number(val) {
+                return true;
+            }
+        } else if prop.eq_ignore_ascii_case("font-size") {
+            if is_css_zero_length(val) {
+                return true;
+            }
+        } else if prop.eq_ignore_ascii_case("text-indent")
+            && let Some(rest) = val.strip_prefix('-')
+        {
+            let digits = rest.bytes().take_while(|b| b.is_ascii_digit()).count();
+            if digits >= 3 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 pub fn collapse_whitespace(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut in_ws = false;
